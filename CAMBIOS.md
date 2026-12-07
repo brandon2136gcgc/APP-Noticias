@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.3 — 2026-12-07
+- **Primera versión para Android** (APK en `versiones/android`): mismas fuentes, secciones, buscador, traducción y tema oscuro que la app de Windows.
+- En Android, además: avisos de juegos gratis y de noticias nuevas en segundo plano, compartir una noticia y deslizar hacia abajo para actualizar.
+- La app de Windows no cambia (sigue en la v1.2).
+
 ## v1.2 — 2026-12-07
 - Nueva sección **Juegos gratis**: juegos gratis de Epic Games (actuales y próximos, con fechas), regalos de Steam, GOG y otras tiendas (GamerPower y Free Games Finders) y las noticias de juegos gratis de 3DJuegos.
 - Cualquier noticia cuyo titular hable de juegos gratis pasa a esa sección, venga de la fuente que venga.

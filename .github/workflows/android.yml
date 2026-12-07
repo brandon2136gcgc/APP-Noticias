@@ -5,7 +5,7 @@
 # repositorio cifrada con una contrasena que solo existe como "Secret" del repositorio:
 #   Settings > Secrets and variables > Actions > New repository secret
 #   Nombre: ANDROID_KEYSTORE_PASSWORD     Valor: una contrasena larga (guardela tambien en un lugar seguro)
-# Sin ese secreto se compila igualmente un APK de prueba (sin firmar, no instalable) para detectar errores.
+# Sin ese secreto solo se comprueba que el codigo compila; no se publica ningun APK.
 name: APK Android
 
 on:
