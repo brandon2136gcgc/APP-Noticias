@@ -1,5 +1,11 @@
 # Historial de versiones
 
+## v1.6 — 2026-12-07
+- **Actualización automática.** Las dos apps buscan solas la versión nueva en este repositorio, la descargan, comprueban su huella SHA-256 y se actualizan sin reinstalar. También hay "Buscar actualización de la app" en el menú.
+- Android: descarga el APK nuevo y lo instala encima conservando noticias y ajustes. La primera vez Android pide una confirmación; desde Android 12, las siguientes se instalan sin preguntar (en versiones anteriores Android pide confirmar cada vez). Avisa con una notificación cuando termina.
+- Windows: descarga el `.exe` nuevo y lo cambia cuando la ventana está oculta en la bandeja o al cerrar, sin interrumpir la lectura. La copia de la carpeta del proyecto no se actualiza sola (se compila a mano).
+- Esta versión todavía hay que instalarla a mano una vez; de la v1.7 en adelante llegan solas.
+
 ## v1.5 — 2026-12-07
 - **Android: la traducción ya no se queda a medias.** Antes solo arrancaba al terminar una actualización hecha desde la pantalla y, si se interrumpía o fallaba, muchas noticias quedaban en inglés. Ahora se reanuda sola al abrir la app y cada minuto mientras quede algo pendiente.
 - Android: la barra de estado dice cuántas noticias faltan por traducir y, si el traductor falla, el motivo. El indicador de "actualizando" ya no se queda girando.

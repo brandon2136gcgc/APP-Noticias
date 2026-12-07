@@ -24,6 +24,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
             val wasFirst = Repo.firstRun
             val fresh = Repo.refreshBlocking(null) ?: return Result.success()
             Repo.translateBlocking(240000L)
+            Updater.checkBlocking(applicationContext, false)
             if (!wasFirst && !Repo.visible) Notifier.show(applicationContext, fresh)
         } catch (e: Throwable) {
             // se reintenta en el siguiente ciclo
@@ -53,12 +54,14 @@ object Work {
 object Notifier {
     private const val CH_NEWS = "noticias"
     private const val CH_FREE = "juegos-gratis"
+    private const val CH_UPD = "actualizaciones"
 
     fun channels(ctx: Context) {
         if (Build.VERSION.SDK_INT < 26) return
         val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         nm.createNotificationChannel(NotificationChannel(CH_NEWS, "Noticias nuevas", NotificationManager.IMPORTANCE_LOW))
         nm.createNotificationChannel(NotificationChannel(CH_FREE, "Juegos gratis", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(CH_UPD, "Actualizaciones de la app", NotificationManager.IMPORTANCE_DEFAULT))
     }
 
     private fun open(ctx: Context, code: Int, cat: String?): PendingIntent {
@@ -104,5 +107,44 @@ object Notifier {
         } catch (e: SecurityException) {
             // el usuario no dio permiso de notificaciones
         }
+    }
+}
+
+// Avisos de la actualizacion automatica de la app
+fun Notifier.updateReady(ctx: Context, confirm: Intent, ver: String) {
+    try {
+        channels(ctx)
+        val pi = PendingIntent.getActivity(ctx, 3, confirm, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(ctx, "actualizaciones")
+            .setSmallIcon(R.drawable.ic_notif)
+            .setColor(Col.ACCENT)
+            .setContentTitle("Noticias Tech $ver lista para instalar")
+            .setContentText("Toca para confirmar la actualización.")
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+        (ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).notify(3, b.build())
+    } catch (e: Exception) {
+        // sin permiso de notificaciones: se vera al abrir la app
+    }
+}
+
+fun Notifier.updated(ctx: Context, ver: String) {
+    try {
+        channels(ctx)
+        val i = Intent(ctx, MainActivity::class.java)
+        i.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val pi = PendingIntent.getActivity(ctx, 4, i, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val b = NotificationCompat.Builder(ctx, "actualizaciones")
+            .setSmallIcon(R.drawable.ic_notif)
+            .setColor(Col.ACCENT)
+            .setContentTitle("Noticias Tech se actualizó")
+            .setContentText("Ya tienes la versión $ver.")
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        nm.cancel(3)
+        nm.notify(4, b.build())
+    } catch (e: Exception) {
+        // sin permiso de notificaciones
     }
 }

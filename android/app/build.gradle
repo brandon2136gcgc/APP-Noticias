@@ -19,8 +19,8 @@ android {
         targetSdk 34
         // NO cambiar a mano: Publicar.ps1 pone aqui la misma version que la app de Windows
         // (AssemblyFileVersion en NoticiasTech.cs) y sube versionCode de uno en uno.
-        versionCode 5
-        versionName '1.5'
+        versionCode 6
+        versionName '1.6'
     }
 
     signingConfigs {

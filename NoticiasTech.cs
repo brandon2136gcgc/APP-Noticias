@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.5")]
+[assembly: AssemblyFileVersion("1.6")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -458,6 +458,100 @@ namespace NoticiasTech
             }
             if (ex is XmlException) return "El contenido no es un RSS válido";
             return ex.Message;
+        }
+    }
+
+    // ------------------------------------------------------------------ actualizacion automatica
+    // Lee versiones/windows/ultima-version.txt del repositorio, descarga el .exe nuevo junto al actual,
+    // comprueba su SHA-256 y lo cambia cuando la ventana esta oculta o al cerrar (sin interrumpir la lectura).
+    static class Updater
+    {
+        const string Base = "https://raw.githubusercontent.com/brandon2136gcgc/APP-Noticias/main/versiones/windows/";
+        static readonly Regex rxFile = new Regex(@"^NoticiasTech-v[0-9.]+\.exe$");
+        static readonly Regex rxSha = new Regex(@"^[0-9a-fA-F]{64}$");
+        static int busy;
+
+        /// <summary>Version descargada y verificada que espera a instalarse (null si no hay).</summary>
+        public static volatile string ReadyVer;
+
+        static string Exe { get { return Application.ExecutablePath; } }
+        static string Pending { get { return Exe + ".nuevo"; } }
+
+        /// <summary>La copia de la carpeta del proyecto se compila a mano: no se actualiza sola.</summary>
+        public static bool IsDev { get { return File.Exists(Path.Combine(Path.GetDirectoryName(Exe), "NoticiasTech.cs")); } }
+
+        public static void CleanUp() { try { if (File.Exists(Pending)) File.Delete(Pending); } catch { } }
+
+        /// <summary>Si esta copia es la instalada, mantiene al dia la version que muestra "Aplicaciones instaladas".</summary>
+        public static void SyncInstalledVersion()
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\NoticiasTech", true))
+                {
+                    if (k == null) return;
+                    string loc = k.GetValue("InstallLocation") as string;
+                    if (loc == null || !string.Equals(loc.TrimEnd('\\'), Path.GetDirectoryName(Exe).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+                    if ((k.GetValue("DisplayVersion") as string) != Application.ProductVersion) k.SetValue("DisplayVersion", Application.ProductVersion);
+                }
+            }
+            catch { }
+        }
+
+        /// <summary>Busca y descarga (bloquea: llamar desde un hilo). Devuelve un texto para mostrar.</summary>
+        public static string Check()
+        {
+            if (IsDev) return "Esta copia es la de la carpeta del proyecto y se compila a mano; las copias instaladas se actualizan solas.";
+            if (Interlocked.Exchange(ref busy, 1) == 1) return "Ya se está buscando una actualización.";
+            try
+            {
+                if (ReadyVer != null && File.Exists(Pending)) return "La versión " + ReadyVer + " ya está descargada.";
+                string txt = Encoding.UTF8.GetString(Net.Download(Base + "ultima-version.txt", 8192, 15000, "text/plain, */*"));
+                Dictionary<string, string> map = new Dictionary<string, string>();
+                foreach (string raw in txt.Split('\n'))
+                {
+                    string line = raw.Trim().TrimStart((char)0xFEFF);
+                    int i = line.IndexOf('=');
+                    if (i > 0) map[line.Substring(0, i).Trim()] = line.Substring(i + 1).Trim();
+                }
+                string ver, file, sha;
+                Version vNew, vCur;
+                if (!map.TryGetValue("version", out ver) || !Version.TryParse(ver, out vNew)) return "No se pudo leer la versión publicada.";
+                if (!Version.TryParse(Application.ProductVersion, out vCur)) vCur = new Version(0, 0);
+                if (vNew <= vCur) return "Ya tiene la última versión (" + Application.ProductVersion + ").";
+                map.TryGetValue("file", out file); map.TryGetValue("sha256", out sha);
+                if (file == null || sha == null || !rxFile.IsMatch(file) || !rxSha.IsMatch(sha)) return "Los datos de la versión " + ver + " no son válidos.";
+                byte[] data = Net.Download(Base + file, 64 * 1024 * 1024, 60000, "*/*");
+                string hash;
+                using (System.Security.Cryptography.SHA256 h = System.Security.Cryptography.SHA256.Create())
+                    hash = BitConverter.ToString(h.ComputeHash(data)).Replace("-", "");
+                if (!string.Equals(hash, sha, StringComparison.OrdinalIgnoreCase))
+                    return "La descarga de la versión " + ver + " no coincide con su huella; se reintentará más tarde.";
+                File.WriteAllBytes(Pending, data);
+                ReadyVer = ver;
+                return "Versión " + ver + " descargada.";
+            }
+            catch (Exception ex) { return "No se pudo buscar la actualización: " + Net.Explain(ex); }
+            finally { Interlocked.Exchange(ref busy, 0); }
+        }
+
+        /// <summary>Deja programado el cambio del .exe para cuando este proceso termine. El que llama debe cerrar la app.</summary>
+        public static bool Apply(bool restart, bool minimized)
+        {
+            if (ReadyVer == null || !File.Exists(Pending)) return false;
+            try
+            {
+                // El .exe no puede reemplazarse mientras corre: lo hace cmd un instante despues (con un reintento).
+                string mv = "move /y \"" + Pending + "\" \"" + Exe + "\" >nul 2>&1";
+                string cmd = "/c ping 127.0.0.1 -n 3 >nul & " + mv + " || (ping 127.0.0.1 -n 6 >nul & " + mv + ")";
+                if (restart) cmd += " & start \"\" \"" + Exe + "\"" + (minimized ? " /min" : "");
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", cmd);
+                psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WorkingDirectory = Path.GetTempPath();
+                Process.Start(psi);
+                ReadyVer = null;
+                return true;
+            }
+            catch { return false; }
         }
     }
 
@@ -1839,6 +1933,8 @@ namespace NoticiasTech
                 {
                     // Si el traductor fallo o quedo a medias, reintentar cada minuto sin esperar a la proxima actualizacion
                     if (!refreshing && cfg.Translate && store.Snapshot().Any(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE))) StartTranslate();
+                    if (Updater.ReadyVer != null && !Visible) { ApplyUpdate(true); return; }
+                    if ((DateTime.UtcNow - lastUpdCheck).TotalHours >= 3) StartUpdateCheck(false);
                     UpdateStatus(null);
                     if (Visible) list.Invalidate();
                 }
@@ -1994,9 +2090,10 @@ namespace NoticiasTech
             };
             gearMenu.Items.Add(miTr);
             gearMenu.Items.Add(new ToolStripSeparator());
+            gearMenu.Items.Add("Buscar actualización de la app", null, delegate { StartUpdateCheck(true); });
             gearMenu.Items.Add("Acerca de", null, delegate
             {
-                MessageBox.Show(this, "Noticias Tech " + Application.ProductVersion + "\r\n\r\nReúne los titulares de " + sources.Count +
+                MessageBox.Show(this, "Noticias Tech " + Application.ProductVersion + "\r\nSe actualiza sola cuando se publica una versión nueva.\r\n\r\nReúne los titulares de " + sources.Count +
                     " fuentes de tecnología (RSS públicos).\r\nAl hacer clic en una noticia se abre en su navegador, en el sitio original.\r\n\r\nDatos guardados en:\r\n" + Paths.Dir,
                     "Acerca de", MessageBoxButtons.OK, MessageBoxIcon.Information);
             });
@@ -2081,11 +2178,14 @@ namespace NoticiasTech
                 Hide();
                 newSince = DateTime.UtcNow.Ticks;
                 SaveAll();
+                // Ventana oculta: buen momento para instalar la version nueva y volver a la bandeja
+                if (Updater.ReadyVer != null) Ui(delegate { ApplyUpdate(true); });
                 return;
             }
             tray.Visible = false;
             cfg.LastClosed = DateTime.UtcNow.Ticks;
             SaveAll();
+            Updater.Apply(false, false);   // si habia una version descargada, queda instalada para la proxima vez
             base.OnFormClosing(e);
         }
 
@@ -2186,7 +2286,38 @@ namespace NoticiasTech
             s += "   ·   " + store.Count.ToString("#,0", new CultureInfo("es-ES")) + " noticias de los últimos " + Store.KeepDays + " días";
             s += "   ·   se actualiza cada " + (cfg.RefreshMin >= 60 ? (cfg.RefreshMin / 60) + " h" : cfg.RefreshMin + " min");
             if (trNote.Length > 0) s += "   ·   " + trNote;
+            if (Updater.ReadyVer != null) s = "Versión " + Updater.ReadyVer + " lista: se instala al cerrar u ocultar la ventana   ·   " + s;
             status.Text = s;
+        }
+
+        // --- actualizacion automatica de la app
+        DateTime lastUpdCheck = DateTime.UtcNow.AddHours(-3).AddSeconds(20);   // primera busqueda poco despues de abrir
+
+        void StartUpdateCheck(bool manual)
+        {
+            lastUpdCheck = DateTime.UtcNow;
+            Thread t = new Thread(delegate()
+            {
+                string msg = Updater.Check();
+                Ui(delegate
+                {
+                    if (Updater.ReadyVer != null)
+                    {
+                        if (!Visible) { ApplyUpdate(true); return; }
+                        if (manual && MessageBox.Show(this, "Se descargó la versión " + Updater.ReadyVer + " de Noticias Tech.\r\n\r\n¿Reiniciar la app ahora para instalarla?\r\nSi elige No, se instalará sola al cerrar u ocultar la ventana.",
+                                "Actualización", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes) { ApplyUpdate(false); return; }
+                    }
+                    else if (manual) MessageBox.Show(this, msg, "Actualización", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    UpdateStatus(null);
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void ApplyUpdate(bool minimized)
+        {
+            if (Updater.Apply(true, minimized)) { exiting = true; Close(); }
         }
 
         void Ui(MethodInvoker a)
@@ -2364,6 +2495,8 @@ namespace NoticiasTech
             {
                 if (!created) { ev.Set(); return 0; }   // ya esta abierta: traerla al frente
 
+                Updater.CleanUp();
+                Updater.SyncInstalledVersion();
                 try { UI.SetProcessDPIAware(); } catch { }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);

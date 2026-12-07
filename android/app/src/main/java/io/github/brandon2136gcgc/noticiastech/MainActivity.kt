@@ -129,6 +129,7 @@ class MainActivity : Activity() {
         if (exit > 0 && now - exit > 20 * 60000L && Repo.newSince != Long.MAX_VALUE && cat != Cats.NUEVAS) Repo.markSeen(exit)
         rebuild(true)
         if (now - Repo.lastRefresh > 10 * 60000L) startRefresh()
+        checkUpdate(false)
         ui.removeCallbacks(tick)
         ui.postDelayed(tick, 60000L)
     }
@@ -283,6 +284,7 @@ class MainActivity : Activity() {
         m.menu.add(0, 5, 0, "Buscar novedades cada…")
         m.menu.add(0, 6, 0, "Fuentes de noticias…")
         m.menu.add(0, 7, 0, "Marcar todo como visto")
+        m.menu.add(0, 9, 0, "Buscar actualización de la app")
         m.menu.add(0, 8, 0, "Acerca de")
         m.setOnMenuItemClickListener { item ->
             when (item.itemId) {
@@ -316,6 +318,7 @@ class MainActivity : Activity() {
                     rebuild(true)
                 }
                 8 -> about()
+                9 -> checkUpdate(true)
             }
             true
         }
@@ -365,9 +368,23 @@ class MainActivity : Activity() {
             .setMessage(
                 "Reúne los titulares de ${Repo.sources.size} fuentes de tecnología (RSS públicos) y los juegos gratis de Epic Games, Steam y otras tiendas.\n\n" +
                     "Al tocar una noticia se abre en el navegador, en el sitio original. Las noticias en inglés se traducen con el traductor web de Google.\n\n" +
-                    "Es la misma app que la versión de Windows; cada una consulta las fuentes por su cuenta."
+                    "Es la misma app que la versión de Windows; cada una consulta las fuentes por su cuenta.
+
+Se actualiza sola: busca versiones nuevas al abrirla y en segundo plano."
             )
             .setPositiveButton("Cerrar", null).show()
+    }
+
+    private fun checkUpdate(manual: Boolean) {
+        if (manual) Toast.makeText(this, "Buscando actualización…", Toast.LENGTH_SHORT).show()
+        val app = applicationContext
+        Thread {
+            val msg = Updater.checkBlocking(app, manual)
+            ui.post {
+                if (manual && msg.isNotEmpty()) Toast.makeText(app, msg, Toast.LENGTH_LONG).show()
+                updateStatus()
+            }
+        }.start()
     }
 
     // ------------------------------------------------------------ datos
@@ -486,6 +503,8 @@ class MainActivity : Activity() {
             return
         }
         val sb = StringBuilder()
+        val upd = Updater.note
+        if (upd != null) sb.append(upd).append("  ·  ")
         if (Repo.lastRefresh == 0L) sb.append("Sin actualizar todavía")
         else sb.append("Actualizado ").append(Txt.ago(Repo.lastRefresh))
         if (Repo.okSources >= 0) sb.append("  ·  ").append(Repo.okSources).append(" de ").append(Repo.sources.count { it.enabled }).append(" fuentes")

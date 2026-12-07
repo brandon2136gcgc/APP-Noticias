@@ -49,3 +49,9 @@ La app solo lee RSS públicos y guarda sus datos en `%LOCALAPPDATA%\NoticiasTech
 - Instala en `%LOCALAPPDATA%\Programs\NoticiasTech` para el usuario actual; no necesita administrador.
 - Sin ventanas (para instalar en varios equipos): `Instalador-NoticiasTech-vX.Y.exe /silencioso` — opciones `/sinescritorio` (sin acceso directo en el escritorio) e `/inicio` (iniciar con Windows).
 - Desinstalar: desde "Aplicaciones instaladas" de Windows, o `NoticiasTech.exe /desinstalar` (con `/silencioso` no pregunta y conserva noticias y ajustes).
+
+## Actualización automática (desde la v1.6)
+Las dos apps leen `versiones/<plataforma>/ultima-version.txt` de este repositorio, descargan el archivo que indica, comprueban su SHA-256 y se actualizan solas.
+- **Windows**: al abrir y cada 3 horas. El `.exe` nuevo se aplica cuando la ventana está oculta en la bandeja o al cerrar la app. No se aplica a la copia que está junto a `NoticiasTech.cs` (la de desarrollo).
+- **Android**: al abrir la app y con la actualización en segundo plano. Android solo acepta el APK si está firmado con la misma llave. La primera actualización pide una confirmación; desde Android 12 las siguientes son silenciosas.
+- En ambas: menú → "Buscar actualización de la app" para no esperar.
