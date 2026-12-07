@@ -1,4 +1,4 @@
-# Compila el APK de Android y lo deja en versiones/android del repositorio.
+# Compila y firma el APK de Android y lo deja en versiones/android del repositorio.
 #
 # Firma: Android solo acepta una actualizacion si esta firmada con la MISMA llave que la version
 # instalada. La llave (android/firma/noticias-tech.p12) se crea una sola vez y se guarda en el
