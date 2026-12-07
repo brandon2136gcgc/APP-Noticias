@@ -1,6 +1,6 @@
 # Noticias Tech
 
-Lector de noticias de tecnología: reúne los titulares de unas 95 fuentes (celulares, piezas de PC, IA, software, videojuegos, seguridad) en una sola ventana, las clasifica por tema y traduce al español las que vienen en inglés.
+Lector de noticias de tecnología: reúne los titulares de más de 100 fuentes (celulares, piezas de PC, IA, software, videojuegos, juegos gratis de Steam, Epic Games y similares, seguridad) en una sola ventana, las clasifica por tema y traduce al español las que vienen en inglés.
 
 ## Descargar
 

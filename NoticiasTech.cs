@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.1")]
+[assembly: AssemblyFileVersion("1.2")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -33,6 +33,7 @@ namespace NoticiasTech
     public class Source
     {
         public string Name, Url, Cat, Lang;
+        public string Kind;   // null = RSS/Atom; "epic" = listado de juegos gratis de Epic Games
         public bool Enabled = true, Custom;
         public string Status = "Sin consultar";
         public int Count = -1;
@@ -69,8 +70,8 @@ namespace NoticiasTech
     static class Cats
     {
         public const string IA = "IA", Cel = "Celulares", Hw = "Hardware PC", Sw = "Software",
-            Juegos = "Videojuegos", Seg = "Seguridad", Gen = "General";
-        public static readonly string[] All = { IA, Cel, Hw, Sw, Juegos, Seg, Gen };
+            Juegos = "Videojuegos", Gratis = "Juegos gratis", Seg = "Seguridad", Gen = "General";
+        public static readonly string[] All = { IA, Cel, Hw, Sw, Juegos, Gratis, Seg, Gen };
     }
 
     static class Paths
@@ -124,6 +125,15 @@ namespace NoticiasTech
             A(l, "MovilZona", "https://www.movilzona.es/feed/", Cats.Cel, "es");
             A(l, "Omicrono", "https://www.elespanol.com/rss/omicrono/", Cats.Gen, "es");
             A(l, "Vandal", "https://vandal.elespanol.com/xml.cgi", Cats.Juegos, "es");
+            A(l, "Vida Extra", "https://www.vidaextra.com/feedburner.xml", Cats.Juegos, "es");
+            A(l, "HobbyConsolas", "https://www.hobbyconsolas.com/rss", Cats.Juegos, "es");
+            // ---- Juegos gratis (Steam, Epic Games, GOG y similares)
+            A(l, "Epic Games (gratis)", "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=es-ES&country=CO&allowCountries=CO", Cats.Gratis, "es");
+            l[l.Count - 1].Kind = "epic";
+            A(l, "3DJuegos (juegos gratis)", "https://www.3djuegos.com/tag/juegos-gratis/rss2.xml", Cats.Gratis, "es");
+            A(l, "GamerPower (Steam, Epic, GOG…)", "https://www.gamerpower.com/rss/giveaways", Cats.Gratis, "en");
+            A(l, "Steam: Free Games Finders", "https://steamcommunity.com/groups/freegamesfinders/rss/", Cats.Gratis, "en");
+            A(l, "IndieGameBundles", "https://www.indiegamebundles.com/feed/", Cats.Juegos, "en");
             A(l, "Microsiervos", "https://www.microsiervos.com/index.xml", Cats.Gen, "es");
             A(l, "Una al Día (Hispasec)", "https://unaaldia.hispasec.com/feed", Cats.Seg, "es");
             A(l, "El País Tecnología", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/tecnologia/portada", Cats.Gen, "es");
@@ -193,6 +203,9 @@ namespace NoticiasTech
             A(l, "AI News", "https://www.artificialintelligence-news.com/feed/", Cats.IA, "en");
             A(l, "Simon Willison", "https://simonwillison.net/atom/everything/", Cats.IA, "en");
             A(l, "IGN", "https://feeds.feedburner.com/ign/all", Cats.Juegos, "en");
+            A(l, "Steam (noticias)", "https://store.steampowered.com/feeds/news.xml", Cats.Juegos, "en");
+            A(l, "PlayStation Blog", "https://blog.playstation.com/feed/", Cats.Juegos, "en");
+            A(l, "Xbox Wire", "https://news.xbox.com/en-us/feed/", Cats.Juegos, "en");
             A(l, "Eurogamer", "https://www.eurogamer.net/feed", Cats.Juegos, "en");
             A(l, "CNET", "https://www.cnet.com/rss/news/", Cats.Gen, "en");
             A(l, "ZDNet", "https://www.zdnet.com/news/rss.xml", Cats.Gen, "en");
@@ -233,7 +246,7 @@ namespace NoticiasTech
             File.WriteAllText(Paths.Extra,
                 "# Fuentes propias de Noticias Tech (una por linea). Guarde y reinicie la app.\r\n" +
                 "# Formato:  Nombre | direccion del RSS | Categoria | idioma (es / en)\r\n" +
-                "# Categorias: IA, Celulares, Hardware PC, Software, Videojuegos, Seguridad, General\r\n" +
+                "# Categorias: IA, Celulares, Hardware PC, Software, Videojuegos, Juegos gratis, Seguridad, General\r\n" +
                 "# Ejemplo:\r\n" +
                 "# Mi blog favorito | https://ejemplo.com/feed/ | General | es\r\n", new UTF8Encoding(false));
         }
@@ -360,6 +373,9 @@ namespace NoticiasTech
             };
         }
 
+        // Juegos gratis: basta con que el titular lo diga
+        static readonly Regex rxGratis = R(@"juegos? (?:de pc |de steam |completos? )?gratis|juegos? gratuitos?|juegazos? gratis|gratis (?:en|para|por) (?:steam|epic|epic games|epic games store|gog|prime gaming|playstation|ps plus|xbox|pc)|(?:steam|epic|epic games|epic games store|gog|prime gaming) (?:regala|regalan|regalara)|regala(?:n)? (?:un |dos |tres |este |estos |\d+ )?juegos?|free (?:[a-z0-9]+ ){0,3}games?|free to keep|free (?:on|at) (?:steam|epic|epic games|the epic games store|gog|prime gaming)|giveaways?|free weekend|fin de semana gratis|gratis para siempre|gratis y para siempre");
+
         static int Hits(Regex r, string s)
         {
             if (s.Length == 0) return 0;
@@ -370,6 +386,7 @@ namespace NoticiasTech
         public static string Classify(string title, string summary, string srcCat)
         {
             string t = Txt.Norm(title), s = Txt.Norm(summary);
+            if (srcCat == Cats.Gratis || rxGratis.IsMatch(t)) return Cats.Gratis;
             string best = srcCat;
             int bestScore = (srcCat == Cats.Gen) ? 2 : 4;
             for (int i = 0; i < cats.Length; i++)
@@ -640,7 +657,7 @@ namespace NoticiasTech
         {
             byte[] data = Net.Download(src.Url, 8 * 1024 * 1024, 20000,
                 "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5");
-            return Parse(data, src);
+            return src.Kind == "epic" ? Epic.Parse(data, src) : Parse(data, src);
         }
 
         // Consulta todas las fuentes en paralelo. onDone se llama desde hilos de trabajo.
@@ -676,6 +693,110 @@ namespace NoticiasTech
                 ths[i].Start();
             }
             foreach (Thread t in ths) t.Join();
+        }
+    }
+
+    // ------------------------------------------------------------------ juegos gratis de Epic Games
+    // Epic no tiene RSS: se lee el listado JSON publico que usa su propia tienda.
+    static class Epic
+    {
+        static object G(object o, params string[] path)
+        {
+            foreach (string k in path)
+            {
+                Dictionary<string, object> d = o as Dictionary<string, object>;
+                if (d == null || !d.TryGetValue(k, out o)) return null;
+            }
+            return o;
+        }
+        static object[] Arr(object o) { object[] a = o as object[]; return a ?? new object[0]; }
+        static string Str(object o) { return o as string; }
+
+        static Dictionary<string, object> FreeOffer(object promos, string field)
+        {
+            foreach (object grp in Arr(G(promos, field)))
+                foreach (object of in Arr(G(grp, "promotionalOffers")))
+                {
+                    object pct = G(of, "discountSetting", "discountPercentage");
+                    try { if (pct != null && Convert.ToInt32(pct) == 0) return of as Dictionary<string, object>; } catch { }
+                }
+            return null;
+        }
+
+        static bool Date(object o, out DateTime utc)
+        {
+            utc = DateTime.MinValue;
+            string s = o as string;
+            return s != null && DateTime.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out utc);
+        }
+
+        static string Day(DateTime utc)
+        {
+            return utc.ToLocalTime().ToString("d 'de' MMMM", new CultureInfo("es-ES"));
+        }
+
+        public static List<Article> Parse(byte[] data, Source src)
+        {
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            js.MaxJsonLength = int.MaxValue;
+            object root = js.DeserializeObject(Encoding.UTF8.GetString(data));
+            object[] els = G(root, "data", "Catalog", "searchStore", "elements") as object[];
+            if (els == null) throw new XmlException("Respuesta inesperada de Epic Games");
+            List<Article> res = new List<Article>();
+            DateTime now = DateTime.UtcNow;
+            foreach (object el in els)
+            {
+                string title = Str(G(el, "title"));
+                object promos = G(el, "promotions");
+                if (string.IsNullOrWhiteSpace(title) || promos == null) continue;
+                Dictionary<string, object> cur = FreeOffer(promos, "promotionalOffers");
+                Dictionary<string, object> next = cur == null ? FreeOffer(promos, "upcomingPromotionalOffers") : null;
+                Dictionary<string, object> of = cur ?? next;
+                if (of == null) continue;
+                DateTime start, end;
+                if (!Date(G(of, "startDate"), out start) || !Date(G(of, "endDate"), out end) || end < now) continue;
+
+                string slug = null;
+                foreach (object m in Arr(G(el, "catalogNs", "mappings"))) if (slug == null) slug = Str(G(m, "pageSlug"));
+                foreach (object m in Arr(G(el, "offerMappings"))) if (slug == null) slug = Str(G(m, "pageSlug"));
+                if (slug == null) slug = Str(G(el, "productSlug"));
+                if (slug == null) slug = Str(G(el, "urlSlug"));
+                if (slug != null && slug.EndsWith("/home")) slug = slug.Substring(0, slug.Length - 5);
+                string link = slug != null && Regex.IsMatch(slug, @"^[A-Za-z0-9][A-Za-z0-9\-_/]*$")
+                    ? "https://store.epicgames.com/es-ES/p/" + slug : "https://store.epicgames.com/es-ES/free-games";
+
+                string img = null;
+                foreach (string want in new string[] { "OfferImageWide", "DieselStoreFrontWide", "featuredMedia", "Thumbnail", "OfferImageTall" })
+                {
+                    foreach (object ki in Arr(G(el, "keyImages")))
+                        if (img == null && Str(G(ki, "type")) == want && Net.IsHttp(Str(G(ki, "url")) ?? "")) img = Str(G(ki, "url"));
+                    if (img != null) break;
+                }
+
+                string desc = Txt.Clean(Str(G(el, "description")) ?? "", 220);
+                if (desc == title) desc = "";
+                Article a = new Article();
+                a.Src = src.Name; a.Lg = "es"; a.C = Cats.Gratis; a.I = img; a.L = link; a.F = now.Ticks;
+                if (cur != null)
+                {
+                    a.T = "Gratis ahora en Epic Games: " + title + " (hasta el " + Day(end) + ")";
+                    a.S = "Se puede reclamar gratis y queda para siempre en la cuenta. Disponible del " + Day(start) + " al " + Day(end) +
+                        " a las " + end.ToLocalTime().ToString("HH:mm") + ". " + desc;
+                    DateTime d = start < now.AddDays(-(Store.KeepDays - 1)) ? now.AddDays(-1) : start;
+                    a.D = d.Ticks;
+                    a.K = Txt.Key(link) + "|gratis|" + start.ToString("yyyyMMdd");
+                }
+                else
+                {
+                    a.T = "Próximamente gratis en Epic Games: " + title + " (desde el " + Day(start) + ")";
+                    a.S = "Será gratis del " + Day(start) + " al " + Day(end) + ". " + desc;
+                    a.D = now.Ticks;
+                    a.K = Txt.Key(link) + "|proximo|" + start.ToString("yyyyMMdd");
+                }
+                a.S = a.S.Trim();
+                res.Add(a);
+            }
+            return res;
         }
     }
 
@@ -819,6 +940,7 @@ namespace NoticiasTech
                     if (map.TryGetValue(a.K, out old))
                     {
                         if (string.IsNullOrEmpty(old.I) && !string.IsNullOrEmpty(a.I)) old.I = a.I;
+                        if (a.C == Cats.Gratis) old.C = Cats.Gratis;
                         if (string.IsNullOrEmpty(old.S) && !string.IsNullOrEmpty(a.S)) { old.S = a.S; old.N = null; }
                         continue;
                     }
@@ -946,6 +1068,7 @@ namespace NoticiasTech
                 case Cats.Hw: return Hex(0xFFA94D);
                 case Cats.Sw: return Hex(0x4DA3FF);
                 case Cats.Juegos: return Hex(0xFF6FA5);
+                case Cats.Gratis: return Hex(0x8CE04A);
                 case Cats.Seg: return Hex(0xFF6B6B);
                 case "Nuevas": return Hex(0xFFD43B);
                 default: return Hex(0x9AA7B8);
