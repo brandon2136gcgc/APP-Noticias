@@ -1,0 +1,2202 @@
+// Noticias Tech - lector de noticias de tecnologia (RSS/Atom) en un solo .exe
+// Se compila con el csc de .NET Framework (solo C# 5). Ver Compilar.ps1
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using System.Xml;
+using Microsoft.Win32;
+
+[assembly: AssemblyTitle("Noticias Tech")]
+[assembly: AssemblyProduct("Noticias Tech")]
+[assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
+// La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
+[assembly: AssemblyFileVersion("1.1")]
+[assembly: AssemblyVersion("1.0.0.0")]
+
+namespace NoticiasTech
+{
+    // ------------------------------------------------------------------ modelo
+    public class Source
+    {
+        public string Name, Url, Cat, Lang;
+        public bool Enabled = true, Custom;
+        public string Status = "Sin consultar";
+        public int Count = -1;
+    }
+
+    public class Article
+    {
+        public string K;    // clave (enlace normalizado)
+        public string T;    // titulo
+        public string L;    // enlace
+        public string S;    // resumen
+        public string Src;  // fuente
+        public string C;    // categoria
+        public string Lg;   // idioma: es / en
+        public string I;    // imagen
+        public long D;      // fecha de publicacion (ticks UTC)
+        public long F;      // primera vez vista (ticks UTC)
+        public string TE;   // titulo traducido al espanol (solo fuentes en ingles)
+        public string SE;   // resumen traducido
+        [ScriptIgnore] public string N; // texto normalizado para buscar
+    }
+
+    public class Settings
+    {
+        public int RefreshMin = 30;
+        public string Lang = "todos";
+        public bool KeepInTray = false;
+        public bool Translate = true;
+        public long LastClosed = 0;
+        public List<string> Disabled = new List<string>();
+        public List<string> Read = new List<string>();
+    }
+
+    static class Cats
+    {
+        public const string IA = "IA", Cel = "Celulares", Hw = "Hardware PC", Sw = "Software",
+            Juegos = "Videojuegos", Seg = "Seguridad", Gen = "General";
+        public static readonly string[] All = { IA, Cel, Hw, Sw, Juegos, Seg, Gen };
+    }
+
+    static class Paths
+    {
+        public static string Dir
+        {
+            get
+            {
+                string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoticiasTech");
+                if (!Directory.Exists(d)) Directory.CreateDirectory(d);
+                return d;
+            }
+        }
+        public static string Articles { get { return Path.Combine(Dir, "noticias.json"); } }
+        public static string Config { get { return Path.Combine(Dir, "config.json"); } }
+        public static string Extra { get { return Path.Combine(Dir, "fuentes-propias.txt"); } }
+    }
+
+    // ------------------------------------------------------------------ fuentes
+    static class Sources
+    {
+        static void A(List<Source> l, string name, string url, string cat, string lang)
+        {
+            l.Add(new Source { Name = name, Url = url, Cat = cat, Lang = lang });
+        }
+
+        public static List<Source> Default()
+        {
+            var l = new List<Source>();
+            // ---- Espanol
+            A(l, "Xataka", "https://www.xataka.com/feedburner.xml", Cats.Gen, "es");
+            A(l, "Xataka Móvil", "https://www.xatakamovil.com/feedburner.xml", Cats.Cel, "es");
+            A(l, "Applesfera", "https://www.applesfera.com/feedburner.xml", Cats.Gen, "es");
+            A(l, "Genbeta", "https://www.genbeta.com/feedburner.xml", Cats.Sw, "es");
+            A(l, "3DJuegos", "https://www.3djuegos.com/feedburner.xml", Cats.Juegos, "es");
+            A(l, "Hipertextual", "https://hipertextual.com/feed", Cats.Gen, "es");
+            A(l, "El Chapuzas Informático", "https://elchapuzasinformatico.com/feed/", Cats.Hw, "es");
+            A(l, "HardZone", "https://hardzone.es/feed/", Cats.Hw, "es");
+            A(l, "Profesional Review", "https://www.profesionalreview.com/feed/", Cats.Hw, "es");
+            A(l, "MuyComputer", "https://www.muycomputer.com/feed/", Cats.Gen, "es");
+            A(l, "MuySeguridad", "https://www.muyseguridad.net/feed/", Cats.Seg, "es");
+            A(l, "MuyLinux", "https://www.muylinux.com/feed/", Cats.Sw, "es");
+            A(l, "Andro4all", "https://andro4all.com/feed", Cats.Cel, "es");
+            A(l, "Computer Hoy", "https://computerhoy.20minutos.es/rss", Cats.Gen, "es");
+            A(l, "WWWhat's new", "https://wwwhatsnew.com/feed/", Cats.Gen, "es");
+            A(l, "FayerWayer", "https://www.fayerwayer.com/arc/outboundfeeds/rss/?outputType=xml", Cats.Gen, "es");
+            A(l, "Enter.co", "https://www.enter.co/feed/", Cats.Gen, "es");
+            A(l, "ADSLZone", "https://www.adslzone.net/feed/", Cats.Gen, "es");
+            A(l, "RedesZone", "https://www.redeszone.net/feed/", Cats.Seg, "es");
+            A(l, "SoftZone", "https://www.softzone.es/feed/", Cats.Sw, "es");
+            A(l, "MovilZona", "https://www.movilzona.es/feed/", Cats.Cel, "es");
+            A(l, "Omicrono", "https://www.elespanol.com/rss/omicrono/", Cats.Gen, "es");
+            A(l, "Vandal", "https://vandal.elespanol.com/xml.cgi", Cats.Juegos, "es");
+            A(l, "Microsiervos", "https://www.microsiervos.com/index.xml", Cats.Gen, "es");
+            A(l, "Una al Día (Hispasec)", "https://unaaldia.hispasec.com/feed", Cats.Seg, "es");
+            A(l, "El País Tecnología", "https://feeds.elpais.com/mrss-s/pages/ep/site/elpais.com/section/tecnologia/portada", Cats.Gen, "es");
+            A(l, "Pisapapeles", "https://pisapapeles.net/feed/", Cats.Cel, "es");
+            A(l, "Teknófilo", "https://www.teknofilo.com/feed/", Cats.Cel, "es");
+            A(l, "Linux Adictos", "https://www.linuxadictos.com/feed", Cats.Sw, "es");
+            A(l, "WIRED en español", "https://es.wired.com/feed/rss", Cats.Gen, "es");
+            A(l, "Gizmodo en español", "https://es.gizmodo.com/rss", Cats.Gen, "es");
+            A(l, "Xataka (IA)", "https://www.xataka.com/categoria/robotica-e-ia/rss2.xml", Cats.IA, "es");
+            A(l, "Genbeta (IA)", "https://www.genbeta.com/categoria/inteligencia-artificial/rss2.xml", Cats.IA, "es");
+            A(l, "La Vanguardia Tecnología", "https://www.lavanguardia.com/rss/tecnologia.xml", Cats.Gen, "es");
+            A(l, "20minutos Tecnología", "https://www.20minutos.es/rss/tecnologia/", Cats.Gen, "es");
+            A(l, "Tecnología (El Tiempo)", "https://www.eltiempo.com/rss/tecnosfera.xml", Cats.Gen, "es");
+            A(l, "DPL News", "https://dplnews.com/feed/", Cats.Gen, "es");
+            A(l, "IGN España", "https://es.ign.com/feed.xml", Cats.Juegos, "es");
+            A(l, "Bit Life Media", "https://bitlifemedia.com/feed/", Cats.Seg, "es");
+            A(l, "WeLiveSecurity (ESET)", "https://www.welivesecurity.com/es/rss/feed/", Cats.Seg, "es");
+            A(l, "Islabit", "https://www.islabit.com/feed", Cats.Sw, "es");
+            A(l, "Tecnología (Infobae)", "https://www.infobae.com/arc/outboundfeeds/rss/category/tecno/?outputType=xml", Cats.Gen, "es");
+            // ---- Ingles
+            A(l, "The Verge", "https://www.theverge.com/rss/index.xml", Cats.Gen, "en");
+            A(l, "The Verge (AI)", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", Cats.IA, "en");
+            A(l, "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", Cats.Gen, "en");
+            A(l, "TechCrunch", "https://techcrunch.com/feed/", Cats.Gen, "en");
+            A(l, "TechCrunch (AI)", "https://techcrunch.com/category/artificial-intelligence/feed/", Cats.IA, "en");
+            A(l, "Engadget", "https://www.engadget.com/rss.xml", Cats.Gen, "en");
+            A(l, "WIRED", "https://www.wired.com/feed/rss", Cats.Gen, "en");
+            A(l, "Tom's Hardware", "https://www.tomshardware.com/feeds/all", Cats.Hw, "en");
+            A(l, "TechPowerUp", "https://www.techpowerup.com/rss/news", Cats.Hw, "en");
+            A(l, "Wccftech", "https://wccftech.com/feed/", Cats.Hw, "en");
+            A(l, "KitGuru", "https://www.kitguru.net/feed/", Cats.Hw, "en");
+            A(l, "NotebookCheck", "https://www.notebookcheck.net/News.152.100.html", Cats.Hw, "en");
+            A(l, "Liliputing", "https://liliputing.com/feed/", Cats.Hw, "en");
+            A(l, "PC Gamer", "https://www.pcgamer.com/rss/", Cats.Juegos, "en");
+            A(l, "GSMArena", "https://www.gsmarena.com/rss-news-reviews.php3", Cats.Cel, "en");
+            A(l, "Android Authority", "https://www.androidauthority.com/feed/", Cats.Cel, "en");
+            A(l, "Android Police", "https://www.androidpolice.com/feed/", Cats.Cel, "en");
+            A(l, "9to5Google", "https://9to5google.com/feed/", Cats.Cel, "en");
+            A(l, "9to5Mac", "https://9to5mac.com/feed/", Cats.Cel, "en");
+            A(l, "MacRumors", "https://feeds.macrumors.com/MacRumors-All", Cats.Gen, "en");
+            A(l, "PhoneArena", "https://www.phonearena.com/feed", Cats.Cel, "en");
+            A(l, "SamMobile", "https://www.sammobile.com/feed/", Cats.Cel, "en");
+            A(l, "XDA", "https://www.xda-developers.com/feed/", Cats.Gen, "en");
+            A(l, "Tom's Guide", "https://www.tomsguide.com/feeds/all", Cats.Gen, "en");
+            A(l, "TechRadar", "https://www.techradar.com/rss", Cats.Gen, "en");
+            A(l, "The Register", "https://www.theregister.com/headlines.atom", Cats.Gen, "en");
+            A(l, "BleepingComputer", "https://www.bleepingcomputer.com/feed/", Cats.Seg, "en");
+            A(l, "The Hacker News", "https://feeds.feedburner.com/TheHackersNews", Cats.Seg, "en");
+            A(l, "Krebs on Security", "https://krebsonsecurity.com/feed/", Cats.Seg, "en");
+            A(l, "SecurityWeek", "https://www.securityweek.com/feed/", Cats.Seg, "en");
+            A(l, "Windows Central", "https://www.windowscentral.com/feeds/all", Cats.Sw, "en");
+            A(l, "Neowin", "https://www.neowin.net/news/rss/", Cats.Sw, "en");
+            A(l, "Phoronix", "https://www.phoronix.com/rss.php", Cats.Sw, "en");
+            A(l, "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", Cats.Sw, "en");
+            A(l, "How-To Geek", "https://www.howtogeek.com/feed/", Cats.Sw, "en");
+            A(l, "Hacker News", "https://hnrss.org/frontpage", Cats.Gen, "en");
+            A(l, "Slashdot", "https://rss.slashdot.org/Slashdot/slashdotMain", Cats.Gen, "en");
+            A(l, "MIT Technology Review", "https://www.technologyreview.com/feed/", Cats.Gen, "en");
+            A(l, "VentureBeat", "https://venturebeat.com/feed/", Cats.IA, "en");
+            A(l, "The Decoder", "https://the-decoder.com/feed/", Cats.IA, "en");
+            A(l, "OpenAI", "https://openai.com/news/rss.xml", Cats.IA, "en");
+            A(l, "Google AI", "https://blog.google/technology/ai/rss/", Cats.IA, "en");
+            A(l, "Google DeepMind", "https://deepmind.google/blog/rss.xml", Cats.IA, "en");
+            A(l, "Hugging Face", "https://huggingface.co/blog/feed.xml", Cats.IA, "en");
+            A(l, "NVIDIA Blog", "https://blogs.nvidia.com/feed/", Cats.IA, "en");
+            A(l, "MarkTechPost", "https://www.marktechpost.com/feed/", Cats.IA, "en");
+            A(l, "AI News", "https://www.artificialintelligence-news.com/feed/", Cats.IA, "en");
+            A(l, "Simon Willison", "https://simonwillison.net/atom/everything/", Cats.IA, "en");
+            A(l, "IGN", "https://feeds.feedburner.com/ign/all", Cats.Juegos, "en");
+            A(l, "Eurogamer", "https://www.eurogamer.net/feed", Cats.Juegos, "en");
+            A(l, "CNET", "https://www.cnet.com/rss/news/", Cats.Gen, "en");
+            A(l, "ZDNet", "https://www.zdnet.com/news/rss.xml", Cats.Gen, "en");
+            A(l, "Digital Trends", "https://www.digitaltrends.com/feed/", Cats.Gen, "en");
+            return l;
+        }
+
+        // Fuentes agregadas por el usuario: una por linea  Nombre | URL | Categoria | es/en
+        public static List<Source> LoadExtra()
+        {
+            var l = new List<Source>();
+            try
+            {
+                if (!File.Exists(Paths.Extra)) return l;
+                foreach (string raw in File.ReadAllLines(Paths.Extra, Encoding.UTF8))
+                {
+                    string line = raw.Trim();
+                    if (line.Length == 0 || line.StartsWith("#")) continue;
+                    string[] p = line.Split('|');
+                    if (p.Length < 2) continue;
+                    string url = p[1].Trim();
+                    if (!Net.IsHttp(url)) continue;
+                    string cat = Cats.Gen;
+                    if (p.Length > 2)
+                        foreach (string c in Cats.All)
+                            if (string.Equals(c, p[2].Trim(), StringComparison.OrdinalIgnoreCase)) cat = c;
+                    string lang = (p.Length > 3 && p[3].Trim().ToLowerInvariant() == "en") ? "en" : "es";
+                    l.Add(new Source { Name = p[0].Trim(), Url = url, Cat = cat, Lang = lang, Custom = true });
+                }
+            }
+            catch { }
+            return l;
+        }
+
+        public static void EnsureExtraFile()
+        {
+            if (File.Exists(Paths.Extra)) return;
+            File.WriteAllText(Paths.Extra,
+                "# Fuentes propias de Noticias Tech (una por linea). Guarde y reinicie la app.\r\n" +
+                "# Formato:  Nombre | direccion del RSS | Categoria | idioma (es / en)\r\n" +
+                "# Categorias: IA, Celulares, Hardware PC, Software, Videojuegos, Seguridad, General\r\n" +
+                "# Ejemplo:\r\n" +
+                "# Mi blog favorito | https://ejemplo.com/feed/ | General | es\r\n", new UTF8Encoding(false));
+        }
+    }
+
+    // ------------------------------------------------------------------ texto
+    static class Txt
+    {
+        static readonly Regex reScript = new Regex(@"<(script|style)\b[^>]*>.*?</\1>", RegexOptions.Singleline | RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex reTags = new Regex(@"<[^>]*>", RegexOptions.Compiled);
+        static readonly Regex reWs = new Regex(@"\s+", RegexOptions.Compiled);
+        static readonly Regex reTail = new Regex(@"(The post .{0,200} appeared first on .*|La entrada .{0,200} se public. primero en .*|Continue reading.*|Read more\W*$|\[\s*…\s*\]|\[\s*\.\.\.\s*\])$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        public static string Norm(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            string d = s.ToLowerInvariant().Normalize(NormalizationForm.FormD);
+            var sb = new StringBuilder(d.Length);
+            foreach (char c in d)
+                if (CharUnicodeInfo.GetUnicodeCategory(c) != UnicodeCategory.NonSpacingMark) sb.Append(c);
+            return sb.ToString();
+        }
+
+        public static string Clean(string html, int max)
+        {
+            if (string.IsNullOrEmpty(html)) return "";
+            string s = html;
+            if (s.IndexOf("&lt;", StringComparison.Ordinal) >= 0) s = WebUtility.HtmlDecode(s);
+            s = reScript.Replace(s, " ");
+            s = reTags.Replace(s, " ");
+            s = WebUtility.HtmlDecode(s);
+            s = s.Replace(' ', ' ');
+            s = reWs.Replace(s, " ").Trim();
+            s = reTail.Replace(s, "").Trim();
+            if (max > 0 && s.Length > max)
+            {
+                int cut = s.LastIndexOf(' ', max);
+                if (cut < max / 2) cut = max;
+                s = s.Substring(0, cut).TrimEnd(' ', ',', ';', ':', '-') + "…";
+            }
+            return s;
+        }
+
+        public static string Ago(DateTime utc)
+        {
+            TimeSpan t = DateTime.UtcNow - utc;
+            if (t.TotalMinutes < 1) return "ahora";
+            if (t.TotalMinutes < 60) return "hace " + (int)t.TotalMinutes + " min";
+            if (t.TotalHours < 24) return "hace " + (int)t.TotalHours + " h";
+            int d = (int)t.TotalDays;
+            return d == 1 ? "hace 1 día" : "hace " + d + " días";
+        }
+
+        static readonly Dictionary<string, string> zones = new Dictionary<string, string> {
+            {"UT","+00:00"},{"UTC","+00:00"},{"GMT","+00:00"},{"Z","+00:00"},
+            {"EST","-05:00"},{"EDT","-04:00"},{"CST","-06:00"},{"CDT","-05:00"},
+            {"MST","-07:00"},{"MDT","-06:00"},{"PST","-08:00"},{"PDT","-07:00"},
+            {"CET","+01:00"},{"CEST","+02:00"},{"BST","+01:00"},{"WET","+00:00"},{"WEST","+01:00"},
+            {"COT","-05:00"}
+        };
+        static readonly Regex reDay = new Regex(@"^[^\d\s,]{2,10}\.?,\s*", RegexOptions.Compiled);
+        static readonly Regex reZone = new Regex(@"\s\(?([A-Za-z]{1,5})\)?$", RegexOptions.Compiled);
+        static readonly Regex reOff = new Regex(@"([+-]\d{2})(\d{2})$", RegexOptions.Compiled);
+
+        public static bool TryDate(string s, out DateTime utc)
+        {
+            utc = DateTime.MinValue;
+            if (string.IsNullOrWhiteSpace(s)) return false;
+            s = reWs.Replace(s.Trim(), " ");
+            s = reDay.Replace(s, "");
+            Match m = reZone.Match(s);
+            if (m.Success)
+            {
+                string off;
+                if (zones.TryGetValue(m.Groups[1].Value.ToUpperInvariant(), out off))
+                    s = s.Substring(0, m.Index) + " " + off;
+                else if (!Regex.IsMatch(m.Groups[1].Value, "^(am|pm)$", RegexOptions.IgnoreCase))
+                    s = s.Substring(0, m.Index);
+            }
+            s = reOff.Replace(s, "$1:$2");
+            DateTimeOffset dto;
+            if (DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AllowWhiteSpaces, out dto) ||
+                DateTimeOffset.TryParse(s, new CultureInfo("es-ES"), DateTimeStyles.AssumeUniversal | DateTimeStyles.AllowWhiteSpaces, out dto))
+            {
+                utc = dto.UtcDateTime;
+                return true;
+            }
+            return false;
+        }
+
+        public static string Key(string link)
+        {
+            string k = link.Trim();
+            int h = k.IndexOf('#'); if (h >= 0) k = k.Substring(0, h);
+            int q = k.IndexOf('?');
+            if (q >= 0 && k.IndexOf("utm_", q, StringComparison.OrdinalIgnoreCase) >= 0) k = k.Substring(0, q);
+            k = k.ToLowerInvariant();
+            if (k.StartsWith("https://")) k = k.Substring(8); else if (k.StartsWith("http://")) k = k.Substring(7);
+            if (k.StartsWith("www.")) k = k.Substring(4);
+            return k.TrimEnd('/');
+        }
+    }
+
+    // ------------------------------------------------------------------ clasificador por palabras clave
+    static class Classifier
+    {
+        static readonly string[] cats = { Cats.IA, Cats.Cel, Cats.Hw, Cats.Juegos, Cats.Seg, Cats.Sw };
+        static readonly Regex[] rx;
+
+        static Regex R(string words)
+        {
+            return new Regex(@"(?<![a-z0-9])(?:" + words + @")(?![a-z0-9])", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+        }
+
+        static Classifier()
+        {
+            rx = new Regex[] {
+                R(@"ia|ai|a\.i\.|inteligencia artificial|artificial intelligence|chatgpt|openai|gpt-?\d[\w.]*|gpt|gemini|claude|anthropic|copilot|llms?|machine learning|deep learning|aprendizaje automatico|deepmind|midjourney|stable diffusion|grok|xai|deepseek|chatbots?|agentes? de ia|ai agents?|agentic|generativa|generative|redes? neuronal(?:es)?|neural networks?|perplexity|hugging face|agi|superinteligencia|superintelligence|modelos? de lenguaje|language models?|notebooklm|sora"),
+                R(@"iphone|iphones|android|smartphones?|celular(?:es)?|movil(?:es)?|telefonos?|phones?|galaxy|pixel|xiaomi|redmi|oneplus|oppo|realme|huawei|motorola|nothing phone|snapdragon|mediatek|dimensity|exynos|ios \d+|one ui|hyperos|plegables?|foldables?|tablets?|ipad|smartwatch(?:es)?|apple watch|galaxy watch|5g|esim"),
+                R(@"gpus?|cpus?|rtx|gtx|geforce|radeon|ryzen|intel|amd|nvidia|core ultra|tarjetas? graficas?|graphics cards?|procesador(?:es)?|processors?|placas? base|motherboards?|ssd|nvme|ddr[45]|ram|monitor(?:es)?|monitors|portatil(?:es)?|laptops?|pc|pcs|mini pc|fuente de alimentacion|psu|refrigeracion liquida|disipador|chipset|threadripper|epyc|xeon|tsmc|chips?|semiconductor(?:es)?|semiconductors|overclock(?:ing)?|benchmarks?|teclados?|keyboards?|perifericos|arrow lake|panther lake|nova lake|zen \d|am5|lga ?\d+|vram|hdd|disco duro"),
+                R(@"videojuegos?|juegos?|games?|gaming|playstation|ps[456]|xbox|nintendo|switch 2|nintendo switch|steam|steam deck|epic games|gta|gta 6|zelda|mario|fortnite|minecraft|call of duty|esports|game pass|dlc|rpg|shooter|trailer|gameplay"),
+                R(@"ciberseguridad|cybersecurity|malware|ransomware|phishing|vulnerabilidad(?:es)?|vulnerabilit(?:y|ies)|hackers?|hackeo|hackean|hacked|hacking|brecha|breach(?:es)?|zero-day|0-day|exploits?|cve-\d+-\d+|ciberataques?|cyberattacks?|estafas?|scams?|spyware|botnet|contrasenas?|passwords?|filtracion de datos|troyanos?|trojan|backdoor|patch tuesday|ciberdelincuentes|fraude|ddos"),
+                R(@"windows|windows 1[01]|linux|ubuntu|debian|fedora|macos|chrome|firefox|edge|navegador(?:es)?|browsers?|apps?|aplicacion(?:es)?|whatsapp|telegram|instagram|tiktok|youtube|spotify|netflix|office|excel|kernel|open source|codigo abierto|software|drivers?|github|python|rust|javascript|programacion|developers?|desarrolladores|gnome|kde|wine|android studio|visual studio|vs code")
+            };
+        }
+
+        static int Hits(Regex r, string s)
+        {
+            if (s.Length == 0) return 0;
+            int n = r.Matches(s).Count;
+            return n > 3 ? 3 : n;
+        }
+
+        public static string Classify(string title, string summary, string srcCat)
+        {
+            string t = Txt.Norm(title), s = Txt.Norm(summary);
+            string best = srcCat;
+            int bestScore = (srcCat == Cats.Gen) ? 2 : 4;
+            for (int i = 0; i < cats.Length; i++)
+            {
+                int sc = Hits(rx[i], t) * 3 + Hits(rx[i], s);
+                if (cats[i] == srcCat) sc += 4;
+                if (sc > bestScore) { bestScore = sc; best = cats[i]; }
+            }
+            return best;
+        }
+    }
+
+    // ------------------------------------------------------------------ red
+    static class Net
+    {
+        public const string UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 NoticiasTech/1.0";
+
+        public static void Init()
+        {
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)(3072 | 12288); }
+            catch { try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { } }
+            ServicePointManager.DefaultConnectionLimit = 24;
+            ServicePointManager.Expect100Continue = false;
+        }
+
+        public static bool IsHttp(string url)
+        {
+            Uri u;
+            return Uri.TryCreate(url, UriKind.Absolute, out u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
+        }
+
+        public static byte[] Download(string url, int maxBytes, int timeoutMs, string accept)
+        {
+            if (!IsHttp(url)) throw new InvalidOperationException("Dirección no válida");
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+            req.UserAgent = UA;
+            req.Accept = accept;
+            req.Headers["Accept-Language"] = "es-ES,es;q=0.9,en;q=0.8";
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            req.Timeout = timeoutMs;
+            req.ReadWriteTimeout = timeoutMs;
+            req.AllowAutoRedirect = true;
+            req.MaximumAutomaticRedirections = 6;
+            using (WebResponse resp = req.GetResponse())
+            using (Stream st = resp.GetResponseStream())
+            using (MemoryStream ms = new MemoryStream())
+            {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = st.Read(buf, 0, buf.Length)) > 0)
+                {
+                    ms.Write(buf, 0, n);
+                    if (ms.Length > maxBytes) throw new InvalidOperationException("Respuesta demasiado grande");
+                }
+                return ms.ToArray();
+            }
+        }
+
+        public static string Explain(Exception ex)
+        {
+            WebException we = ex as WebException;
+            if (we != null)
+            {
+                HttpWebResponse r = we.Response as HttpWebResponse;
+                if (r != null) return "Error HTTP " + (int)r.StatusCode;
+                if (we.Status == WebExceptionStatus.Timeout) return "Sin respuesta (tiempo agotado)";
+                if (we.Status == WebExceptionStatus.NameResolutionFailure) return "No se encontró el servidor";
+                return "Sin conexión (" + we.Status + ")";
+            }
+            if (ex is XmlException) return "El contenido no es un RSS válido";
+            return ex.Message;
+        }
+    }
+
+    // ------------------------------------------------------------------ lector RSS / Atom
+    static class Feed
+    {
+        static readonly Regex reImg = new Regex(@"<img[^>]+?src\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex reBadAmp = new Regex(@"&(?!(?:amp|lt|gt|quot|apos|#\d{1,7}|#x[0-9a-fA-F]{1,6});)", RegexOptions.Compiled);
+        static readonly Regex reCtl = new Regex(@"[\x00-\x08\x0B\x0C\x0E-\x1F]", RegexOptions.Compiled);
+        static readonly Regex reEnc = new Regex(@"^\s*<\?xml[^>]*encoding\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        static XmlDocument LoadXml(byte[] data)
+        {
+            XmlReaderSettings st = new XmlReaderSettings();
+            st.DtdProcessing = DtdProcessing.Ignore;
+            st.XmlResolver = null;
+            st.CheckCharacters = false;
+            try
+            {
+                XmlDocument doc = new XmlDocument();
+                doc.XmlResolver = null;
+                using (MemoryStream ms = new MemoryStream(data))
+                using (XmlReader r = XmlReader.Create(ms, st))
+                    doc.Load(r);
+                return doc;
+            }
+            catch (XmlException)
+            {
+                // Segundo intento: reparar entidades HTML sueltas y caracteres de control
+                string head = Encoding.ASCII.GetString(data, 0, Math.Min(data.Length, 200));
+                Encoding enc = Encoding.UTF8;
+                Match m = reEnc.Match(head);
+                if (m.Success) { try { enc = Encoding.GetEncoding(m.Groups[1].Value); } catch { } }
+                string s = enc.GetString(data);
+                int lt = s.IndexOf('<');
+                if (lt > 0) s = s.Substring(lt);
+                s = reCtl.Replace(s, "");
+                s = reBadAmp.Replace(s, "&amp;");
+                XmlDocument doc = new XmlDocument();
+                doc.XmlResolver = null;
+                using (StringReader sr = new StringReader(s))
+                using (XmlReader r = XmlReader.Create(sr, st))
+                    doc.Load(r);
+                return doc;
+            }
+        }
+
+        const int MaxPerFeed = 60;
+
+        static bool LooksImage(string url)
+        {
+            string u = url.ToLowerInvariant();
+            int q = u.IndexOf('?'); if (q >= 0) u = u.Substring(0, q);
+            return u.EndsWith(".jpg") || u.EndsWith(".jpeg") || u.EndsWith(".png") || u.EndsWith(".webp");
+        }
+
+        static string MediaUrl(XmlElement c)
+        {
+            string url = c.GetAttribute("url");
+            if (url.Length == 0) return null;
+            if (c.LocalName == "thumbnail") return url;
+            string medium = c.GetAttribute("medium"), type = c.GetAttribute("type");
+            if (medium == "image" || type.StartsWith("image/", StringComparison.OrdinalIgnoreCase)) return url;
+            if (medium.Length == 0 && type.Length == 0 && LooksImage(url)) return url;
+            return null;
+        }
+
+        public static List<Article> Parse(byte[] data, Source src)
+        {
+            XmlDocument doc = LoadXml(data);
+            List<Article> res = new List<Article>();
+            DateTime now = DateTime.UtcNow;
+            Uri baseUri = new Uri(src.Url);
+            foreach (XmlNode n in doc.GetElementsByTagName("*"))
+            {
+                XmlElement it = n as XmlElement;
+                if (it == null) continue;
+                if (it.LocalName != "item" && it.LocalName != "entry") continue;
+
+                string title = null, link = null, guid = null, desc = null, content = null, date = null, upd = null, img = null;
+                foreach (XmlNode cn in it.ChildNodes)
+                {
+                    XmlElement c = cn as XmlElement;
+                    if (c == null) continue;
+                    bool media = c.Prefix == "media" || c.NamespaceURI.IndexOf("mrss", StringComparison.OrdinalIgnoreCase) >= 0;
+                    switch (c.LocalName)
+                    {
+                        case "title":
+                            if (!media && title == null) title = c.InnerText;
+                            break;
+                        case "link":
+                            {
+                                string href = c.GetAttribute("href");
+                                if (href.Length > 0)
+                                {
+                                    string rel = c.GetAttribute("rel");
+                                    if ((rel.Length == 0 || rel == "alternate") && link == null) link = href;
+                                    else if (rel == "enclosure" && img == null && c.GetAttribute("type").StartsWith("image", StringComparison.OrdinalIgnoreCase)) img = href;
+                                }
+                                else if (link == null && c.InnerText.Trim().Length > 0) link = c.InnerText.Trim();
+                            }
+                            break;
+                        case "guid":
+                        case "id":
+                            guid = c.InnerText.Trim();
+                            break;
+                        case "description":
+                        case "summary":
+                            if (!media && desc == null) desc = c.InnerText;
+                            break;
+                        case "encoded":
+                            content = c.InnerText;
+                            break;
+                        case "content":
+                            if (media) { if (img == null) img = MediaUrl(c); }
+                            else if (content == null) content = c.GetAttribute("type") == "xhtml" ? c.InnerXml : c.InnerText;
+                            break;
+                        case "thumbnail":
+                            { string u = MediaUrl(c); if (u != null) img = u; }
+                            break;
+                        case "enclosure":
+                            if (img == null && c.GetAttribute("type").StartsWith("image", StringComparison.OrdinalIgnoreCase) && c.GetAttribute("url").Length > 0)
+                                img = c.GetAttribute("url");
+                            break;
+                        case "group":
+                            foreach (XmlNode gn in c.ChildNodes)
+                            {
+                                XmlElement g = gn as XmlElement;
+                                if (g == null || img != null) continue;
+                                if (g.LocalName == "thumbnail" || g.LocalName == "content") img = MediaUrl(g);
+                            }
+                            break;
+                        case "pubDate":
+                        case "published":
+                        case "date":
+                        case "issued":
+                            if (date == null) date = c.InnerText;
+                            break;
+                        case "updated":
+                        case "modified":
+                            if (upd == null) upd = c.InnerText;
+                            break;
+                    }
+                }
+
+                if (link == null && guid != null && Net.IsHttp(guid)) link = guid;
+                if (string.IsNullOrWhiteSpace(title) || string.IsNullOrWhiteSpace(link)) continue;
+                Uri abs;
+                if (!Uri.TryCreate(baseUri, link.Trim(), out abs)) continue;
+                if (abs.Scheme != Uri.UriSchemeHttp && abs.Scheme != Uri.UriSchemeHttps) continue;
+
+                if (img == null)
+                {
+                    Match m = reImg.Match((content ?? "") + " " + (desc ?? ""));
+                    if (m.Success) img = m.Groups[1].Value;
+                }
+                if (img != null)
+                {
+                    img = WebUtility.HtmlDecode(img.Trim());
+                    Uri iu;
+                    if (Uri.TryCreate(baseUri, img, out iu) && (iu.Scheme == Uri.UriSchemeHttp || iu.Scheme == Uri.UriSchemeHttps)
+                        && !iu.AbsolutePath.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)
+                        && !iu.AbsolutePath.EndsWith(".svg", StringComparison.OrdinalIgnoreCase))
+                        img = iu.AbsoluteUri;
+                    else img = null;
+                }
+
+                DateTime d;
+                bool hasDate = Txt.TryDate(date, out d) || Txt.TryDate(upd, out d);
+                if (!hasDate) d = now;
+                if (d > now.AddMinutes(5)) d = now;
+                if (d < now.AddDays(-Store.KeepDays)) continue;
+
+                Article a = new Article();
+                a.T = Txt.Clean(title, 220);
+                if (a.T.Length == 0) continue;
+                a.L = abs.AbsoluteUri;
+                a.K = Txt.Key(a.L);
+                string sum = Txt.Clean(desc ?? content, 300);
+                if (sum.StartsWith("Article URL:", StringComparison.OrdinalIgnoreCase)) sum = "";
+                if (sum.Length < 20 && content != null && desc != null) sum = Txt.Clean(content, 300);
+                a.S = sum;
+                a.Src = src.Name;
+                a.Lg = src.Lang;
+                a.I = img;
+                a.D = d.Ticks;
+                a.F = now.Ticks;
+                a.C = Classifier.Classify(a.T, a.S, src.Cat);
+                res.Add(a);
+            }
+            // Algunas fuentes entregan cientos de entradas: quedarse con las mas recientes
+            if (res.Count > MaxPerFeed) res = res.OrderByDescending(x => x.D).Take(MaxPerFeed).ToList();
+            return res;
+        }
+
+        public static List<Article> Fetch(Source src)
+        {
+            byte[] data = Net.Download(src.Url, 8 * 1024 * 1024, 20000,
+                "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5");
+            return Parse(data, src);
+        }
+
+        // Consulta todas las fuentes en paralelo. onDone se llama desde hilos de trabajo.
+        public static void FetchAll(List<Source> srcs, Action<Source, List<Article>> onDone)
+        {
+            Queue<Source> q = new Queue<Source>(srcs);
+            int nThreads = Math.Min(12, Math.Max(1, srcs.Count));
+            Thread[] ths = new Thread[nThreads];
+            for (int i = 0; i < nThreads; i++)
+            {
+                ths[i] = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        Source s;
+                        lock (q) { if (q.Count == 0) return; s = q.Dequeue(); }
+                        List<Article> items = null;
+                        try
+                        {
+                            items = Fetch(s);
+                            s.Count = items.Count;
+                            s.Status = items.Count > 0 ? "Correcto" : "Sin noticias recientes";
+                        }
+                        catch (Exception ex)
+                        {
+                            s.Count = -1;
+                            s.Status = Net.Explain(ex);
+                        }
+                        try { onDone(s, items); } catch { }
+                    }
+                });
+                ths[i].IsBackground = true;
+                ths[i].Start();
+            }
+            foreach (Thread t in ths) t.Join();
+        }
+    }
+
+    // ------------------------------------------------------------------ traduccion ingles -> espanol
+    // Usa el servicio web gratuito del traductor de Google (no oficial, sin clave). Si falla o limita
+    // las peticiones, la noticia se queda en ingles y se reintenta en la siguiente actualizacion.
+    static class Tr
+    {
+        public static bool On = true;
+        public static string LastError;
+        static int running;
+
+        public static string T(Article a) { return On && !string.IsNullOrEmpty(a.TE) ? a.TE : a.T; }
+        public static string S(Article a) { return On && !string.IsNullOrEmpty(a.TE) && a.SE != null ? a.SE : a.S; }
+
+        static string[] Call(List<string> lines)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=es&dt=t");
+            req.Method = "POST";
+            req.UserAgent = Net.UA;
+            req.ContentType = "application/x-www-form-urlencoded;charset=UTF-8";
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            req.Timeout = 20000; req.ReadWriteTimeout = 20000;
+            byte[] body = Encoding.UTF8.GetBytes("q=" + Uri.EscapeDataString(string.Join("\n", lines)));
+            req.ContentLength = body.Length;
+            using (Stream rs = req.GetRequestStream()) rs.Write(body, 0, body.Length);
+            string json;
+            using (WebResponse resp = req.GetResponse())
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                json = sr.ReadToEnd();
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            js.MaxJsonLength = int.MaxValue;
+            object[] root = js.DeserializeObject(json) as object[];
+            object[] segs = root != null && root.Length > 0 ? root[0] as object[] : null;
+            if (segs == null) throw new InvalidOperationException("Respuesta inesperada del traductor");
+            StringBuilder sb = new StringBuilder();
+            foreach (object o in segs)
+            {
+                object[] seg = o as object[];
+                if (seg != null && seg.Length > 0 && seg[0] is string) sb.Append((string)seg[0]);
+            }
+            return sb.ToString().Split('\n');
+        }
+
+        static string One(string s)
+        {
+            List<string> l = new List<string>(); l.Add(s);
+            return string.Join(" ", Call(l)).Trim();
+        }
+
+        static void Set(Article a, string t, string s)
+        {
+            t = (t ?? "").Trim();
+            a.SE = string.IsNullOrEmpty(a.S) ? "" : (s ?? "").Trim();
+            a.TE = t.Length > 0 ? t : a.T;
+            a.N = null;
+        }
+
+        // Traduce en segundo plano lo pendiente, primero lo mas reciente.
+        public static void Start(Store store, Action progress, Action done)
+        {
+            if (!On) return;
+            if (Interlocked.Exchange(ref running, 1) == 1) return;
+            Thread t = new Thread(delegate()
+            {
+                try { Run(store, progress); }
+                catch (Exception ex) { LastError = Net.Explain(ex); }
+                finally { running = 0; try { done(); } catch { } }
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        static void Run(Store store, Action progress)
+        {
+            List<Article> pend = store.Snapshot().Where(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE)).OrderByDescending(a => a.D).ToList();
+            LastError = null;
+            int i = 0, fails = 0;
+            while (i < pend.Count && On)
+            {
+                List<Article> batch = new List<Article>();
+                List<string> lines = new List<string>();
+                int chars = 0, start = i;
+                while (i < pend.Count && batch.Count < 12)
+                {
+                    Article a = pend[i];
+                    int len = a.T.Length + (a.S ?? "").Length + 2;
+                    if (batch.Count > 0 && chars + len > 3600) break;
+                    batch.Add(a);
+                    lines.Add(a.T.Replace('\n', ' '));
+                    lines.Add(string.IsNullOrEmpty(a.S) ? "-" : a.S.Replace('\n', ' '));
+                    chars += len; i++;
+                }
+                try
+                {
+                    string[] res = Call(lines);
+                    if (res.Length == lines.Count)
+                        for (int k = 0; k < batch.Count; k++) Set(batch[k], res[2 * k], res[2 * k + 1]);
+                    else
+                        foreach (Article a in batch)   // el servicio unio o partio lineas: una por una
+                        {
+                            string t = One(a.T);
+                            Set(a, t, string.IsNullOrEmpty(a.S) ? "" : One(a.S));
+                            Thread.Sleep(150);
+                        }
+                    fails = 0;
+                }
+                catch (Exception ex)
+                {
+                    LastError = Net.Explain(ex);
+                    fails++;
+                    if (fails >= 3) return;
+                    Thread.Sleep(4000 * fails);
+                    i = start;
+                    continue;
+                }
+                try { progress(); } catch { }
+                Thread.Sleep(300);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ almacen local
+    class Store
+    {
+        public const int KeepDays = 7;
+        const int MaxItems = 5000;
+        readonly object lk = new object();
+        readonly Dictionary<string, Article> map = new Dictionary<string, Article>();
+
+        public int Count { get { lock (lk) return map.Count; } }
+
+        public int Merge(List<Article> items, List<Article> added)
+        {
+            int n = 0;
+            lock (lk)
+            {
+                foreach (Article a in items)
+                {
+                    Article old;
+                    if (map.TryGetValue(a.K, out old))
+                    {
+                        if (string.IsNullOrEmpty(old.I) && !string.IsNullOrEmpty(a.I)) old.I = a.I;
+                        if (string.IsNullOrEmpty(old.S) && !string.IsNullOrEmpty(a.S)) { old.S = a.S; old.N = null; }
+                        continue;
+                    }
+                    map[a.K] = a;
+                    n++;
+                    if (added != null) added.Add(a);
+                }
+            }
+            return n;
+        }
+
+        public List<Article> Snapshot()
+        {
+            lock (lk) return new List<Article>(map.Values);
+        }
+
+        public void Prune()
+        {
+            lock (lk)
+            {
+                long min = DateTime.UtcNow.AddDays(-KeepDays).Ticks;
+                List<string> del = new List<string>();
+                foreach (KeyValuePair<string, Article> kv in map) if (kv.Value.D < min) del.Add(kv.Key);
+                foreach (string k in del) map.Remove(k);
+                if (map.Count > MaxItems)
+                {
+                    foreach (Article a in map.Values.OrderByDescending(x => x.D).Skip(MaxItems).ToList()) map.Remove(a.K);
+                }
+            }
+        }
+
+        static JavaScriptSerializer Json()
+        {
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            js.MaxJsonLength = int.MaxValue;
+            return js;
+        }
+
+        public void Load()
+        {
+            try
+            {
+                if (!File.Exists(Paths.Articles)) return;
+                List<Article> l = Json().Deserialize<List<Article>>(File.ReadAllText(Paths.Articles, Encoding.UTF8));
+                if (l == null) return;
+                lock (lk)
+                    foreach (Article a in l)
+                        if (a != null && !string.IsNullOrEmpty(a.K) && !string.IsNullOrEmpty(a.T) && a.L != null && Net.IsHttp(a.L)) map[a.K] = a;
+                Prune();
+            }
+            catch { }
+        }
+
+        public void Save()
+        {
+            try
+            {
+                string json = Json().Serialize(Snapshot());
+                string tmp = Paths.Articles + ".tmp";
+                File.WriteAllText(tmp, json, new UTF8Encoding(false));
+                if (File.Exists(Paths.Articles)) File.Delete(Paths.Articles);
+                File.Move(tmp, Paths.Articles);
+            }
+            catch { }
+        }
+
+        public static Settings LoadCfg()
+        {
+            try
+            {
+                if (File.Exists(Paths.Config))
+                {
+                    Settings s = Json().Deserialize<Settings>(File.ReadAllText(Paths.Config, Encoding.UTF8));
+                    if (s != null)
+                    {
+                        if (s.Disabled == null) s.Disabled = new List<string>();
+                        if (s.Read == null) s.Read = new List<string>();
+                        if (s.RefreshMin < 5) s.RefreshMin = 30;
+                        if (s.Lang != "es" && s.Lang != "en") s.Lang = "todos";
+                        return s;
+                    }
+                }
+            }
+            catch { }
+            return new Settings();
+        }
+
+        public static void SaveCfg(Settings s)
+        {
+            try { File.WriteAllText(Paths.Config, Json().Serialize(s), new UTF8Encoding(false)); }
+            catch { }
+        }
+    }
+
+    // ------------------------------------------------------------------ estilo
+    static class UI
+    {
+        public static float S = 1f;
+        public static int Z(int v) { return (int)Math.Round(v * S); }
+
+        public static Color Hex(int rgb) { return Color.FromArgb(255, (rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
+        public static readonly Color Bg = Hex(0x0E1116), Side = Hex(0x12161C), Card = Hex(0x181D25), CardHover = Hex(0x202733),
+            Line = Hex(0x2A313C), Text = Hex(0xE9EDF2), Dim = Hex(0x97A1AF), Faint = Hex(0x6B7584), Accent = Hex(0x4DA3FF);
+
+        public static Font FTitle, FMeta, FSum, FNav, FHead, FBrand, FBtn, FBig;
+
+        public static void InitFonts()
+        {
+            FTitle = new Font("Segoe UI Semibold", 11.25f);
+            FMeta = new Font("Segoe UI", 8.5f);
+            FSum = new Font("Segoe UI", 9.25f);
+            FNav = new Font("Segoe UI", 10f);
+            FHead = new Font("Segoe UI Semibold", 10.5f);
+            FBrand = new Font("Segoe UI Semibold", 13.5f);
+            FBtn = new Font("Segoe UI", 9.25f);
+            FBig = new Font("Segoe UI", 12f);
+        }
+
+        public static Color CatColor(string c)
+        {
+            switch (c)
+            {
+                case Cats.IA: return Hex(0xB48CFF);
+                case Cats.Cel: return Hex(0x4DD4A8);
+                case Cats.Hw: return Hex(0xFFA94D);
+                case Cats.Sw: return Hex(0x4DA3FF);
+                case Cats.Juegos: return Hex(0xFF6FA5);
+                case Cats.Seg: return Hex(0xFF6B6B);
+                case "Nuevas": return Hex(0xFFD43B);
+                default: return Hex(0x9AA7B8);
+            }
+        }
+
+        public static GraphicsPath Round(Rectangle r, int rad)
+        {
+            GraphicsPath p = new GraphicsPath();
+            int d = rad * 2;
+            if (d > r.Width) d = r.Width;
+            if (d > r.Height) d = r.Height;
+            if (d < 2) { p.AddRectangle(r); return p; }
+            p.AddArc(r.X, r.Y, d, d, 180, 90);
+            p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+            p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+            p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+            p.CloseFigure();
+            return p;
+        }
+
+        public static void FillRound(Graphics g, Rectangle r, int rad, Color c)
+        {
+            using (GraphicsPath p = Round(r, rad))
+            using (SolidBrush b = new SolidBrush(c))
+                g.FillPath(b, p);
+        }
+
+        public const TextFormatFlags OneLine = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+        public const TextFormatFlags Multi = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.TextBoxControl;
+
+        [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int val, int size);
+        [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)] static extern int SetWindowTheme(IntPtr hwnd, string app, string id);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, string l);
+        [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+        [DllImport("user32.dll")] public static extern bool DestroyIcon(IntPtr h);
+
+        public static void DarkTitle(Form f)
+        {
+            try { int v = 1; if (DwmSetWindowAttribute(f.Handle, 20, ref v, 4) != 0) DwmSetWindowAttribute(f.Handle, 19, ref v, 4); } catch { }
+        }
+        public static void DarkScroll(Control c)
+        {
+            try { SetWindowTheme(c.Handle, "DarkMode_Explorer", null); } catch { }
+        }
+
+        public static Bitmap Logo(int size)
+        {
+            Bitmap b = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.Clear(Color.Transparent);
+                Rectangle r = new Rectangle(0, 0, size, size);
+                using (GraphicsPath p = Round(new Rectangle(0, 0, size - 1, size - 1), Math.Max(2, size / 5)))
+                using (LinearGradientBrush br = new LinearGradientBrush(r, Hex(0x3D8BFF), Hex(0x8A5CFF), 45f))
+                    g.FillPath(br, p);
+                // tres lineas tipo "titulares" + punto
+                float u = size / 16f;
+                using (SolidBrush w = new SolidBrush(Color.White))
+                {
+                    g.FillRectangle(w, 3.5f * u, 4f * u, 9f * u, 2f * u);
+                    g.FillRectangle(w, 3.5f * u, 7.25f * u, 6f * u, 1.6f * u);
+                    g.FillRectangle(w, 3.5f * u, 10.25f * u, 9f * u, 1.6f * u);
+                    g.FillEllipse(w, 10.6f * u, 6.9f * u, 2.3f * u, 2.3f * u);
+                }
+            }
+            return b;
+        }
+
+        public static Icon AppIcon(int size)
+        {
+            using (Bitmap b = Logo(size))
+            {
+                IntPtr h = b.GetHicon();
+                try { using (Icon tmp = Icon.FromHandle(h)) return (Icon)tmp.Clone(); }
+                finally { DestroyIcon(h); }
+            }
+        }
+
+        public static void WriteIco(string path)
+        {
+            int[] sizes = { 16, 24, 32, 48, 64, 256 };
+            List<byte[]> pngs = new List<byte[]>();
+            foreach (int s in sizes)
+                using (Bitmap b = Logo(s))
+                using (MemoryStream ms = new MemoryStream()) { b.Save(ms, ImageFormat.Png); pngs.Add(ms.ToArray()); }
+            using (FileStream fs = new FileStream(path, FileMode.Create))
+            using (BinaryWriter w = new BinaryWriter(fs))
+            {
+                w.Write((short)0); w.Write((short)1); w.Write((short)sizes.Length);
+                int off = 6 + 16 * sizes.Length;
+                for (int i = 0; i < sizes.Length; i++)
+                {
+                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                    w.Write((byte)(sizes[i] >= 256 ? 0 : sizes[i]));
+                    w.Write((byte)0); w.Write((byte)0);
+                    w.Write((short)1); w.Write((short)32);
+                    w.Write(pngs[i].Length); w.Write(off);
+                    off += pngs[i].Length;
+                }
+                foreach (byte[] p in pngs) w.Write(p);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ miniaturas (descarga perezosa)
+    static class Thumbs
+    {
+        static readonly Dictionary<string, Bitmap> cache = new Dictionary<string, Bitmap>();
+        static readonly Queue<string> order = new Queue<string>();
+        static readonly HashSet<string> pending = new HashSet<string>();
+        static readonly LinkedList<string> todo = new LinkedList<string>();
+        static readonly object lk = new object();
+        static int workers;
+        public static Control Owner;
+        public static int W = 160, H = 100;
+
+        // Solo desde el hilo de la interfaz. null = aun no hay imagen (o fallo).
+        public static Bitmap Get(string url)
+        {
+            Bitmap b;
+            if (cache.TryGetValue(url, out b)) return b;
+            lock (lk)
+            {
+                if (pending.Add(url))
+                {
+                    todo.AddFirst(url);
+                    if (todo.Count > 80) { pending.Remove(todo.Last.Value); todo.RemoveLast(); }
+                    if (workers < 5)
+                    {
+                        workers++;
+                        Thread t = new Thread(Work);
+                        t.IsBackground = true;
+                        t.Start();
+                    }
+                }
+            }
+            return null;
+        }
+
+        static Bitmap Cover(Image img, int w, int h)
+        {
+            Bitmap b = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float sc = Math.Max((float)w / img.Width, (float)h / img.Height);
+                float sw = w / sc, sh = h / sc;
+                RectangleF src = new RectangleF((img.Width - sw) / 2f, (img.Height - sh) / 3f, sw, sh);
+                using (ImageAttributes ia = new ImageAttributes())
+                {
+                    ia.SetWrapMode(WrapMode.TileFlipXY);
+                    g.DrawImage(img, new Rectangle(0, 0, w, h), src.X, src.Y, src.Width, src.Height, GraphicsUnit.Pixel, ia);
+                }
+            }
+            return b;
+        }
+
+        static void Work()
+        {
+            while (true)
+            {
+                string url;
+                lock (lk)
+                {
+                    if (todo.Count == 0) { workers--; return; }
+                    url = todo.First.Value;
+                    todo.RemoveFirst();
+                }
+                Bitmap bmp = null;
+                try
+                {
+                    byte[] d = Net.Download(url, 6 * 1024 * 1024, 12000, "image/jpeg,image/png,image/*;q=0.8,*/*;q=0.5");
+                    using (MemoryStream ms = new MemoryStream(d))
+                    using (Image img = Image.FromStream(ms))
+                        if (img.Width >= 80 && img.Height >= 50) bmp = Cover(img, W, H);
+                }
+                catch { bmp = null; }
+
+                Control o = Owner;
+                string u = url; Bitmap res = bmp;
+                try
+                {
+                    if (o != null && o.IsHandleCreated && !o.IsDisposed)
+                        o.BeginInvoke((MethodInvoker)delegate
+                        {
+                            cache[u] = res;
+                            order.Enqueue(u);
+                            lock (lk) pending.Remove(u);
+                            while (order.Count > 600)
+                            {
+                                string old = order.Dequeue();
+                                Bitmap ob;
+                                if (cache.TryGetValue(old, out ob)) { cache.Remove(old); if (ob != null) ob.Dispose(); }
+                            }
+                            if (res != null) o.Invalidate();
+                        });
+                }
+                catch { }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ controles
+    class FlatBtn : Control
+    {
+        public bool Selected, Primary;
+        bool hover, down;
+        public FlatBtn()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            Font = UI.FBtn;
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; down = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnMouseDown(MouseEventArgs e) { down = true; Invalidate(); base.OnMouseDown(e); }
+        protected override void OnMouseUp(MouseEventArgs e) { down = false; Invalidate(); base.OnMouseUp(e); }
+        protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : UI.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Color bg, fg = UI.Text;
+            if (Primary) bg = down ? UI.Hex(0x3A86DB) : hover ? UI.Hex(0x66B2FF) : UI.Accent;
+            else if (Selected) bg = UI.Hex(0x263348);
+            else bg = down ? UI.Line : hover ? UI.CardHover : UI.Card;
+            if (Primary) fg = UI.Hex(0x06121F);
+            else if (!Selected && !hover) fg = UI.Dim;
+            if (!Enabled) { bg = UI.Card; fg = UI.Faint; }
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            UI.FillRound(g, r, UI.Z(7), bg);
+            if (Selected && !Primary)
+                using (GraphicsPath p = UI.Round(r, UI.Z(7)))
+                using (Pen pen = new Pen(UI.Accent, 1f)) g.DrawPath(pen, p);
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, fg,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+        }
+    }
+
+    class NavItem : Control
+    {
+        public bool Selected;
+        public string CountText = "";
+        public Color Dot = UI.Dim;
+        bool hover;
+        public NavItem()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Cursor = Cursors.Hand;
+            Font = UI.FNav;
+        }
+        protected override void OnMouseEnter(EventArgs e) { hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { hover = false; Invalidate(); base.OnMouseLeave(e); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(UI.Side);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(UI.Z(10), UI.Z(2), Width - UI.Z(20), Height - UI.Z(4));
+            if (Selected) UI.FillRound(g, r, UI.Z(8), UI.Hex(0x222B3A));
+            else if (hover) UI.FillRound(g, r, UI.Z(8), UI.Hex(0x1A202A));
+            int ds = UI.Z(8);
+            using (SolidBrush b = new SolidBrush(Dot)) g.FillEllipse(b, r.X + UI.Z(12), r.Y + (r.Height - ds) / 2, ds, ds);
+            int cw = 0;
+            if (CountText.Length > 0)
+            {
+                cw = TextRenderer.MeasureText(g, CountText, UI.FMeta, new Size(999, 99), TextFormatFlags.NoPadding).Width;
+                TextRenderer.DrawText(g, CountText, UI.FMeta, new Rectangle(r.Right - cw - UI.Z(12), r.Y, cw + UI.Z(2), r.Height), Selected ? UI.Dim : UI.Faint, UI.OneLine);
+            }
+            Rectangle tr = new Rectangle(r.X + UI.Z(30), r.Y, r.Width - UI.Z(48) - cw, r.Height);
+            TextRenderer.DrawText(g, Text, Font, tr, Selected ? UI.Text : (hover ? UI.Text : UI.Dim), UI.OneLine);
+        }
+    }
+
+    class SearchBox : Panel
+    {
+        public TextBox Box = new TextBox();
+        public SearchBox()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Box.BorderStyle = BorderStyle.None;
+            Box.BackColor = UI.Card;
+            Box.ForeColor = UI.Text;
+            Box.Font = UI.FNav;
+            Controls.Add(Box);
+            Box.HandleCreated += delegate { UI.SendMessage(Box.Handle, 0x1501, (IntPtr)1, "Buscar en las noticias…"); };
+            Box.GotFocus += delegate { Invalidate(); };
+            Box.LostFocus += delegate { Invalidate(); };
+            Click += delegate { Box.Focus(); };
+            Cursor = Cursors.IBeam;
+        }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Box.SetBounds(UI.Z(34), (Height - Box.PreferredHeight) / 2, Width - UI.Z(46), Box.PreferredHeight);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(Parent != null ? Parent.BackColor : UI.Bg);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = new Rectangle(0, 0, Width - 1, Height - 1);
+            UI.FillRound(g, r, UI.Z(8), UI.Card);
+            using (GraphicsPath p = UI.Round(r, UI.Z(8)))
+            using (Pen pen = new Pen(Box.Focused ? UI.Accent : UI.Line, 1f)) g.DrawPath(pen, p);
+            // lupa
+            int cx = UI.Z(18), cy = Height / 2, rr = UI.Z(5);
+            using (Pen pen = new Pen(UI.Dim, UI.S * 1.6f))
+            {
+                g.DrawEllipse(pen, cx - rr - 1, cy - rr - 1, rr * 2, rr * 2);
+                g.DrawLine(pen, cx + rr - 2, cy + rr - 2, cx + rr + UI.Z(3), cy + rr + UI.Z(3));
+            }
+        }
+    }
+
+    class Row
+    {
+        public Article A;
+        public string Header;
+        public int Y, H;
+    }
+
+    class NewsList : Control
+    {
+        readonly VScrollBar sb = new VScrollBar();
+        List<Row> rows = new List<Row>();
+        int total, scroll, hover = -1;
+        public string EmptyText = "";
+        public Func<Article, bool> IsRead, IsNew;
+        public event Action<Article> OpenArticle;
+        public event Action<Article, Point> ContextArticle;
+
+        public NewsList()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+            BackColor = UI.Bg;
+            sb.Dock = DockStyle.Right;
+            sb.Scroll += delegate { SetScroll(sb.Value, false); };
+            sb.HandleCreated += delegate { UI.DarkScroll(sb); };
+            Controls.Add(sb);
+            TabStop = true;
+        }
+
+        int HeadH { get { return UI.Z(44); } }
+        int CardH { get { return UI.Z(124); } }
+        int Gap { get { return UI.Z(8); } }
+
+        public void SetRows(List<Row> r, bool keepScroll)
+        {
+            rows = r;
+            int y = UI.Z(6);
+            foreach (Row row in rows)
+            {
+                row.Y = y;
+                row.H = row.A == null ? HeadH : CardH + Gap;
+                y += row.H;
+            }
+            total = y + UI.Z(16);
+            hover = -1;
+            if (!keepScroll) scroll = 0;
+            FixScroll();
+            Invalidate();
+        }
+
+        void FixScroll()
+        {
+            int max = Math.Max(0, total - ClientSize.Height);
+            if (scroll > max) scroll = max;
+            if (scroll < 0) scroll = 0;
+            sb.Visible = max > 0;
+            if (max > 0)
+            {
+                sb.Minimum = 0;
+                sb.LargeChange = Math.Max(1, ClientSize.Height);
+                sb.SmallChange = UI.Z(60);
+                sb.Maximum = Math.Max(0, total - 1);
+                sb.Value = Math.Min(scroll, Math.Max(0, sb.Maximum - sb.LargeChange + 1));
+            }
+        }
+
+        void SetScroll(int v, bool syncBar)
+        {
+            int old = scroll;
+            scroll = v;
+            int max = Math.Max(0, total - ClientSize.Height);
+            if (scroll > max) scroll = max;
+            if (scroll < 0) scroll = 0;
+            if (syncBar && sb.Visible) sb.Value = Math.Min(scroll, Math.Max(0, sb.Maximum - sb.LargeChange + 1));
+            if (old != scroll) { UpdateHover(PointToClient(MousePosition)); Invalidate(); }
+        }
+
+        protected override void OnResize(EventArgs e) { base.OnResize(e); FixScroll(); }
+        protected override void OnMouseWheel(MouseEventArgs e) { SetScroll(scroll - e.Delta * UI.Z(110) / 120, true); base.OnMouseWheel(e); }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); if (!Focused && Form.ActiveForm == FindForm() && !(FindForm().ActiveControl is TextBox)) Focus(); }
+        protected override bool IsInputKey(Keys k) { return k == Keys.Up || k == Keys.Down || k == Keys.PageDown || k == Keys.PageUp || k == Keys.Home || k == Keys.End || base.IsInputKey(k); }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            switch (e.KeyCode)
+            {
+                case Keys.Down: SetScroll(scroll + UI.Z(66), true); break;
+                case Keys.Up: SetScroll(scroll - UI.Z(66), true); break;
+                case Keys.PageDown: case Keys.Space: SetScroll(scroll + ClientSize.Height - UI.Z(60), true); break;
+                case Keys.PageUp: SetScroll(scroll - ClientSize.Height + UI.Z(60), true); break;
+                case Keys.Home: SetScroll(0, true); break;
+                case Keys.End: SetScroll(total, true); break;
+            }
+            base.OnKeyDown(e);
+        }
+
+        int ContentW { get { return ClientSize.Width - (sb.Visible ? sb.Width : 0); } }
+
+        Rectangle CardRect(Row r)
+        {
+            int w = Math.Min(ContentW - UI.Z(32), UI.Z(1100));
+            return new Rectangle(UI.Z(16), r.Y - scroll, w, CardH);
+        }
+
+        int FirstVisible()
+        {
+            int lo = 0, hi = rows.Count - 1, res = rows.Count;
+            while (lo <= hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (rows[mid].Y + rows[mid].H > scroll) { res = mid; hi = mid - 1; } else lo = mid + 1;
+            }
+            return res;
+        }
+
+        int HitTest(Point p)
+        {
+            for (int i = FirstVisible(); i < rows.Count; i++)
+            {
+                Row r = rows[i];
+                if (r.Y - scroll > ClientSize.Height) break;
+                if (r.A != null && CardRect(r).Contains(p)) return i;
+            }
+            return -1;
+        }
+
+        void UpdateHover(Point p)
+        {
+            int h = ClientRectangle.Contains(p) ? HitTest(p) : -1;
+            if (h != hover) { hover = h; Cursor = h >= 0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { UpdateHover(e.Location); base.OnMouseMove(e); }
+        protected override void OnMouseLeave(EventArgs e) { if (hover != -1) { hover = -1; Invalidate(); } base.OnMouseLeave(e); }
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            int h = HitTest(e.Location);
+            if (h < 0) return;
+            if (e.Button == MouseButtons.Left) { if (OpenArticle != null) OpenArticle(rows[h].A); Invalidate(); }
+            else if (e.Button == MouseButtons.Right && ContextArticle != null) ContextArticle(rows[h].A, e.Location);
+        }
+
+        static string Initials(string s)
+        {
+            string r = "";
+            foreach (string w in s.Split(new char[] { ' ', '.', '(', ')', '-' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (char.IsLetterOrDigit(w[0])) r += char.ToUpperInvariant(w[0]);
+                if (r.Length == 2) break;
+            }
+            return r;
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.Clear(UI.Bg);
+            if (rows.Count == 0)
+            {
+                TextRenderer.DrawText(g, EmptyText, UI.FBig, ClientRectangle, UI.Dim,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix);
+                return;
+            }
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            int pad = UI.Z(12);
+            for (int i = FirstVisible(); i < rows.Count; i++)
+            {
+                Row r = rows[i];
+                int y = r.Y - scroll;
+                if (y > ClientSize.Height) break;
+                if (r.A == null)
+                {
+                    TextRenderer.DrawText(g, r.Header, UI.FHead, new Rectangle(UI.Z(20), y + UI.Z(8), ContentW - UI.Z(40), r.H - UI.Z(10)), UI.Dim, UI.OneLine);
+                    continue;
+                }
+                Article a = r.A;
+                Rectangle c = CardRect(r);
+                bool isNew = IsNew != null && IsNew(a), read = IsRead != null && IsRead(a);
+                UI.FillRound(g, c, UI.Z(10), i == hover ? UI.CardHover : UI.Card);
+                Color cc = UI.CatColor(a.C);
+                if (isNew)
+                    UI.FillRound(g, new Rectangle(c.X, c.Y + UI.Z(14), UI.Z(4), c.Height - UI.Z(28)), UI.Z(2), UI.CatColor("Nuevas"));
+
+                int x = c.X + pad + UI.Z(4);
+                if (c.Width > UI.Z(520))
+                {
+                    Rectangle tr = new Rectangle(c.X + pad, c.Y + pad, Thumbs.W, Thumbs.H);
+                    Bitmap bmp = string.IsNullOrEmpty(a.I) ? null : Thumbs.Get(a.I);
+                    using (GraphicsPath tp = UI.Round(tr, UI.Z(7)))
+                    {
+                        if (bmp != null)
+                        {
+                            Region old = g.Clip;
+                            g.SetClip(tp, CombineMode.Intersect);
+                            g.DrawImageUnscaled(bmp, tr.X, tr.Y);
+                            g.Clip = old;
+                        }
+                        else
+                        {
+                            using (SolidBrush b = new SolidBrush(Color.FromArgb(255, cc.R / 5 + 14, cc.G / 5 + 16, cc.B / 5 + 20))) g.FillPath(b, tp);
+                            TextRenderer.DrawText(g, Initials(a.Src), UI.FBrand, tr, Color.FromArgb(255, cc.R / 2 + 30, cc.G / 2 + 30, cc.B / 2 + 30),
+                                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                        }
+                    }
+                    x = tr.Right + UI.Z(14);
+                }
+                int w = c.Right - pad - x;
+                if (w < 40) continue;
+
+                // linea de datos: fuente · hace cuanto · categoria
+                int my = c.Y + pad - UI.Z(1), mh = UI.Z(18), mx = x;
+                TextFormatFlags mf = TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
+                string rightTxt = (isNew ? "NUEVA" : "");
+                int rw = rightTxt.Length > 0 ? TextRenderer.MeasureText(g, rightTxt, UI.FMeta, new Size(999, 99), mf).Width : 0;
+                string[] parts = { a.Src, "  ·  " + Txt.Ago(new DateTime(a.D, DateTimeKind.Utc)) + (a.Lg == "en" ? (Tr.On && a.TE != null ? "  ·  traducida" : "  ·  EN") : "") + "  ·  ", a.C };
+                Color[] cols = { UI.Text, UI.Faint, cc };
+                for (int k = 0; k < 3; k++)
+                {
+                    int pw = TextRenderer.MeasureText(g, parts[k], UI.FMeta, new Size(999, 99), mf).Width;
+                    int room = x + w - rw - UI.Z(8) - mx;
+                    if (room <= 10) break;
+                    TextRenderer.DrawText(g, parts[k], UI.FMeta, new Rectangle(mx, my, Math.Min(pw, room), mh), cols[k], mf | TextFormatFlags.EndEllipsis);
+                    mx += pw;
+                }
+                if (rw > 0) TextRenderer.DrawText(g, rightTxt, UI.FMeta, new Rectangle(x + w - rw, my, rw, mh), UI.CatColor("Nuevas"), mf);
+
+                string aT = Tr.T(a), aS = Tr.S(a);
+                bool hasSum = !string.IsNullOrEmpty(aS);
+                int lineT = UI.FTitle.Height;
+                Rectangle tRect = new Rectangle(x, c.Y + pad + UI.Z(20), w, lineT * (hasSum ? 2 : 3) + 2);
+                TextRenderer.DrawText(g, aT, UI.FTitle, tRect, read ? UI.Dim : UI.Text, UI.Multi);
+                if (hasSum)
+                {
+                    int used = TextRenderer.MeasureText(g, aT, UI.FTitle, new Size(w, 9999), UI.Multi).Height;
+                    if (used > tRect.Height) used = tRect.Height;
+                    int sy = tRect.Y + used + UI.Z(4);
+                    int lines = (c.Bottom - pad + UI.Z(2) - sy) / UI.FSum.Height;
+                    if (lines > 0)
+                        TextRenderer.DrawText(g, aS, UI.FSum, new Rectangle(x, sy, w, lines * UI.FSum.Height + 1), read ? UI.Faint : UI.Dim, UI.Multi);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ menus oscuros
+    class DarkColors : ProfessionalColorTable
+    {
+        public override Color ToolStripDropDownBackground { get { return UI.Card; } }
+        public override Color MenuBorder { get { return UI.Line; } }
+        public override Color MenuItemBorder { get { return UI.CardHover; } }
+        public override Color MenuItemSelected { get { return UI.CardHover; } }
+        public override Color MenuItemSelectedGradientBegin { get { return UI.CardHover; } }
+        public override Color MenuItemSelectedGradientEnd { get { return UI.CardHover; } }
+        public override Color MenuItemPressedGradientBegin { get { return UI.CardHover; } }
+        public override Color MenuItemPressedGradientEnd { get { return UI.CardHover; } }
+        public override Color ImageMarginGradientBegin { get { return UI.Card; } }
+        public override Color ImageMarginGradientMiddle { get { return UI.Card; } }
+        public override Color ImageMarginGradientEnd { get { return UI.Card; } }
+        public override Color SeparatorDark { get { return UI.Line; } }
+        public override Color SeparatorLight { get { return UI.Line; } }
+        public override Color CheckBackground { get { return UI.Card; } }
+        public override Color CheckSelectedBackground { get { return UI.CardHover; } }
+        public override Color CheckPressedBackground { get { return UI.CardHover; } }
+        public override Color ButtonSelectedBorder { get { return UI.Line; } }
+    }
+
+    class DarkRenderer : ToolStripProfessionalRenderer
+    {
+        public DarkRenderer() : base(new DarkColors()) { RoundedEdges = false; }
+        protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
+        {
+            e.TextColor = e.Item.Enabled ? UI.Text : UI.Faint;
+            base.OnRenderItemText(e);
+        }
+        protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) { e.ArrowColor = UI.Dim; base.OnRenderArrow(e); }
+        protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            Rectangle r = e.ImageRectangle;
+            int cx = r.X + r.Width / 2, cy = r.Y + r.Height / 2, u = Math.Max(3, r.Height / 5);
+            using (Pen p = new Pen(UI.Accent, UI.S * 1.8f))
+                g.DrawLines(p, new Point[] { new Point(cx - u - 1, cy), new Point(cx - 1, cy + u), new Point(cx + u + 2, cy - u) });
+        }
+    }
+
+    // ------------------------------------------------------------------ ventana de fuentes
+    class SourcesForm : Form
+    {
+        readonly ListView lv = new ListView();
+        bool loading;
+        public bool Changed;
+        readonly Settings cfg;
+
+        public SourcesForm(List<Source> sources, Settings cfg)
+        {
+            this.cfg = cfg;
+            Text = "Fuentes de noticias";
+            Font = UI.FBtn;
+            BackColor = UI.Bg; ForeColor = UI.Text;
+            StartPosition = FormStartPosition.CenterParent;
+            ClientSize = new Size(UI.Z(720), UI.Z(560));
+            MinimumSize = new Size(UI.Z(520), UI.Z(360));
+            ShowIcon = false; ShowInTaskbar = false; MinimizeBox = false; MaximizeBox = false;
+
+            Label info = new Label();
+            info.Dock = DockStyle.Top; info.Height = UI.Z(46); info.Padding = new Padding(UI.Z(12), UI.Z(8), UI.Z(12), 0);
+            info.ForeColor = UI.Dim;
+            int ok = sources.Count(s => s.Count >= 0);
+            info.Text = "Desmarque una fuente para dejar de consultarla. Respondieron " + ok + " de " + sources.Count(s => s.Enabled) +
+                " fuentes activas en la última actualización.";
+
+            lv.Dock = DockStyle.Fill; lv.View = View.Details; lv.CheckBoxes = true; lv.FullRowSelect = true;
+            lv.BackColor = UI.Card; lv.ForeColor = UI.Text; lv.BorderStyle = BorderStyle.None; lv.HeaderStyle = ColumnHeaderStyle.Nonclickable;
+            lv.OwnerDraw = true;
+            lv.DrawColumnHeader += delegate(object s, DrawListViewColumnHeaderEventArgs e)
+            {
+                using (SolidBrush b = new SolidBrush(UI.Side)) e.Graphics.FillRectangle(b, e.Bounds);
+                Rectangle r = e.Bounds; r.X += UI.Z(6); r.Width -= UI.Z(6);
+                TextRenderer.DrawText(e.Graphics, e.Header.Text, lv.Font, r, UI.Dim, UI.OneLine);
+            };
+            lv.DrawItem += delegate(object s, DrawListViewItemEventArgs e) { e.DrawDefault = true; };
+            lv.DrawSubItem += delegate(object s, DrawListViewSubItemEventArgs e) { e.DrawDefault = true; };
+            lv.Columns.Add("Fuente", UI.Z(230));
+            lv.Columns.Add("Categoría", UI.Z(110));
+            lv.Columns.Add("Idioma", UI.Z(70));
+            lv.Columns.Add("Noticias", UI.Z(70));
+            lv.Columns.Add("Estado", UI.Z(200));
+            lv.HandleCreated += delegate { UI.DarkScroll(lv); };
+
+            loading = true;
+            foreach (Source s in sources.OrderBy(x => x.Lang == "es" ? 0 : 1).ThenBy(x => x.Name))
+            {
+                ListViewItem it = new ListViewItem(s.Name + (s.Custom ? "  (propia)" : ""));
+                it.SubItems.Add(s.Cat);
+                it.SubItems.Add(s.Lang == "es" ? "Español" : "Inglés");
+                it.SubItems.Add(s.Count >= 0 ? s.Count.ToString() : "—");
+                it.SubItems.Add(s.Enabled ? s.Status : "Desactivada");
+                it.Checked = s.Enabled;
+                it.Tag = s;
+                if (s.Enabled && s.Count < 0 && s.Status != "Sin consultar") it.ForeColor = UI.Hex(0xFF8A8A);
+                lv.Items.Add(it);
+            }
+            loading = false;
+            lv.ItemChecked += delegate(object s, ItemCheckedEventArgs e)
+            {
+                if (loading) return;
+                Source src = (Source)e.Item.Tag;
+                src.Enabled = e.Item.Checked;
+                cfg.Disabled.Remove(src.Url);
+                if (!src.Enabled) cfg.Disabled.Add(src.Url);
+                e.Item.SubItems[4].Text = src.Enabled ? src.Status : "Desactivada";
+                Changed = true;
+            };
+
+            Panel bottom = new Panel();
+            bottom.Dock = DockStyle.Bottom; bottom.Height = UI.Z(56); bottom.BackColor = UI.Bg;
+            FlatBtn own = new FlatBtn(); own.Text = "Agregar fuentes propias…"; own.SetBounds(UI.Z(12), UI.Z(11), UI.Z(200), UI.Z(34));
+            own.Click += delegate
+            {
+                try { Sources.EnsureExtraFile(); Process.Start("notepad.exe", "\"" + Paths.Extra + "\""); }
+                catch (Exception ex) { MessageBox.Show(this, ex.Message, Text); }
+            };
+            FlatBtn close = new FlatBtn(); close.Text = "Cerrar"; close.Primary = true;
+            close.SetBounds(ClientSize.Width - UI.Z(122), UI.Z(11), UI.Z(110), UI.Z(34));
+            close.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+            close.Click += delegate { Close(); };
+            bottom.Controls.Add(own); bottom.Controls.Add(close);
+
+            Controls.Add(lv); Controls.Add(bottom); Controls.Add(info);
+        }
+
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); UI.DarkTitle(this); }
+    }
+
+    // ------------------------------------------------------------------ ventana principal
+    class MainForm : Form
+    {
+        readonly Store store = new Store();
+        readonly Settings cfg;
+        readonly List<Source> sources;
+        readonly HashSet<string> read;
+
+        readonly NewsList list = new NewsList();
+        readonly Panel side = new Panel(), top = new Panel();
+        readonly Label status = new Label();
+        readonly List<NavItem> nav = new List<NavItem>();
+        readonly SearchBox search = new SearchBox();
+        readonly FlatBtn btnRefresh = new FlatBtn(), btnGear = new FlatBtn();
+        readonly FlatBtn[] langBtns = new FlatBtn[3];
+        readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer(), searchTimer = new System.Windows.Forms.Timer();
+        readonly NotifyIcon tray = new NotifyIcon();
+        readonly ContextMenuStrip gearMenu = new ContextMenuStrip(), itemMenu = new ContextMenuStrip(), trayMenu = new ContextMenuStrip();
+
+        string cat = "Todas", query = "";
+        volatile bool refreshing;
+        bool startHidden, exiting;
+        DateTime lastRefresh = DateTime.MinValue, lastTry = DateTime.MinValue;
+        long newSince;
+        int okSources = -1;
+        Article ctxArticle;
+        const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+        public MainForm(bool hidden)
+        {
+            startHidden = hidden;
+            cfg = Store.LoadCfg();
+            Tr.On = cfg.Translate;
+            read = new HashSet<string>(cfg.Read);
+            sources = Sources.Default();
+            sources.AddRange(Sources.LoadExtra());
+            foreach (Source s in sources) if (cfg.Disabled.Contains(s.Url)) s.Enabled = false;
+            newSince = cfg.LastClosed == 0 ? long.MaxValue : cfg.LastClosed;
+
+            Text = "Noticias Tech";
+            Icon = UI.AppIcon(32);
+            BackColor = UI.Bg; ForeColor = UI.Text; Font = UI.FBtn;
+            StartPosition = FormStartPosition.CenterScreen;
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            ClientSize = new Size(Math.Min(UI.Z(1240), wa.Width - 40), Math.Min(UI.Z(800), wa.Height - 60));
+            MinimumSize = new Size(UI.Z(900), UI.Z(520));
+            KeyPreview = true;
+
+            BuildSide();
+            BuildTop();
+            status.Dock = DockStyle.Bottom; status.Height = UI.Z(28); status.BackColor = UI.Bg; status.ForeColor = UI.Faint;
+            status.Font = UI.FMeta; status.TextAlign = ContentAlignment.MiddleLeft; status.Padding = new Padding(UI.Z(18), 0, 0, 0);
+            list.Dock = DockStyle.Fill;
+            list.IsRead = delegate(Article a) { return read.Contains(a.K); };
+            list.IsNew = delegate(Article a) { return a.F > newSince && !read.Contains(a.K); };
+            list.OpenArticle += OpenArticle;
+            list.ContextArticle += delegate(Article a, Point p) { ctxArticle = a; itemMenu.Show(list, p); };
+            Thumbs.Owner = list; Thumbs.W = UI.Z(160); Thumbs.H = UI.Z(100);
+            Controls.Add(list); Controls.Add(status); Controls.Add(top); Controls.Add(side);
+
+            BuildMenus();
+
+            tray.Icon = UI.AppIcon(16);
+            tray.Text = "Noticias Tech";
+            tray.Visible = true;
+            tray.ContextMenuStrip = trayMenu;
+            tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) ShowFromTray(); };
+            tray.BalloonTipClicked += delegate { ShowFromTray(); };
+
+            tick.Interval = 60000;
+            tick.Tick += delegate
+            {
+                if (!refreshing && (DateTime.UtcNow - lastTry).TotalMinutes >= cfg.RefreshMin) StartRefresh();
+                else { UpdateStatus(null); if (Visible) list.Invalidate(); }
+            };
+            tick.Start();
+            searchTimer.Interval = 220;
+            searchTimer.Tick += delegate { searchTimer.Stop(); query = Txt.Norm(search.Box.Text.Trim()); Rebuild(false); };
+            search.Box.TextChanged += delegate { searchTimer.Stop(); searchTimer.Start(); };
+
+            store.Load();
+            Rebuild(false);
+            UpdateStatus(null);
+        }
+
+        // --- construccion
+        void BuildSide()
+        {
+            side.Dock = DockStyle.Left; side.Width = UI.Z(218); side.BackColor = UI.Side;
+            side.Paint += delegate(object s, PaintEventArgs e)
+            {
+                Graphics g = e.Graphics;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                using (Bitmap logo = UI.Logo(UI.Z(30))) g.DrawImageUnscaled(logo, UI.Z(20), UI.Z(18));
+                TextRenderer.DrawText(g, "Noticias Tech", UI.FBrand, new Rectangle(UI.Z(60), UI.Z(16), side.Width - UI.Z(64), UI.Z(34)), UI.Text, UI.OneLine);
+                using (Pen p = new Pen(UI.Hex(0x1C222B))) g.DrawLine(p, side.Width - 1, 0, side.Width - 1, side.Height);
+            };
+            string[] names = new string[] { "Todas", "Nuevas" }.Concat(Cats.All).ToArray();
+            int y = UI.Z(70);
+            foreach (string n in names)
+            {
+                NavItem it = new NavItem();
+                it.Text = n;
+                it.Dot = n == "Todas" ? UI.Text : UI.CatColor(n);
+                it.SetBounds(0, y, side.Width, UI.Z(40));
+                it.Selected = n == cat;
+                string name = n;
+                it.Click += delegate { cat = name; foreach (NavItem x in nav) { x.Selected = x.Text == cat; x.Invalidate(); } Rebuild(false); list.Focus(); };
+                side.Controls.Add(it);
+                nav.Add(it);
+                y += UI.Z(40);
+                if (n == "Nuevas") y += UI.Z(12);
+            }
+        }
+
+        void BuildTop()
+        {
+            top.Dock = DockStyle.Top; top.Height = UI.Z(64); top.BackColor = UI.Bg;
+            top.Controls.Add(search);
+            string[] ln = { "Todas", "Español", "Inglés" };
+            string[] lv = { "todos", "es", "en" };
+            for (int i = 0; i < 3; i++)
+            {
+                FlatBtn b = new FlatBtn();
+                b.Text = ln[i]; b.Tag = lv[i]; b.Selected = cfg.Lang == lv[i];
+                b.Click += delegate(object s, EventArgs e)
+                {
+                    cfg.Lang = (string)((Control)s).Tag;
+                    foreach (FlatBtn x in langBtns) { x.Selected = (string)x.Tag == cfg.Lang; x.Invalidate(); }
+                    Store.SaveCfg(cfg);
+                    Rebuild(false);
+                };
+                langBtns[i] = b;
+                top.Controls.Add(b);
+            }
+            btnRefresh.Text = "Actualizar"; btnRefresh.Primary = true;
+            btnRefresh.Click += delegate { StartRefresh(); };
+            btnGear.Text = "Opciones  ▾";
+            btnGear.Click += delegate { SyncMenu(); gearMenu.Show(btnGear, new Point(btnGear.Width - gearMenu.PreferredSize.Width, btnGear.Height + 4)); };
+            top.Controls.Add(btnRefresh); top.Controls.Add(btnGear);
+            top.Resize += delegate { LayoutTop(); };
+            LayoutTop();
+        }
+
+        void LayoutTop()
+        {
+            int h = UI.Z(36), y = (top.Height - h) / 2 + UI.Z(2), w = top.Width;
+            int gw = UI.Z(112), rw = UI.Z(104), lw = UI.Z(74);
+            int x = w - UI.Z(16) - gw;
+            btnGear.SetBounds(x, y, gw, h);
+            x -= UI.Z(8) + rw;
+            btnRefresh.SetBounds(x, y, rw, h);
+            x -= UI.Z(20);
+            for (int i = 2; i >= 0; i--) { x -= lw; langBtns[i].SetBounds(x, y, lw - UI.Z(4), h); }
+            int sw = Math.Min(UI.Z(420), x - UI.Z(16) - UI.Z(16));
+            search.SetBounds(UI.Z(16), y, Math.Max(UI.Z(120), sw), h);
+        }
+
+        ToolStripMenuItem miStart, miTray, miTr;
+        string trNote = "";
+
+        void StartTranslate()
+        {
+            if (!cfg.Translate) { trNote = ""; UpdateStatus(null); return; }
+            DateTime last = DateTime.MinValue;
+            Tr.Start(store,
+                delegate
+                {
+                    if ((DateTime.UtcNow - last).TotalMilliseconds < 1200) return;
+                    last = DateTime.UtcNow;
+                    int left = store.Snapshot().Count(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE));
+                    Ui(delegate { trNote = "traduciendo, faltan " + left; UpdateStatus(null); if (Visible) list.Invalidate(); });
+                },
+                delegate
+                {
+                    store.Save();
+                    int left = store.Snapshot().Count(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE));
+                    Ui(delegate
+                    {
+                        trNote = left == 0 ? "" : left + " sin traducir (" + (Tr.LastError ?? "traductor no disponible") + ")";
+                        UpdateStatus(null);
+                        if (Visible) Rebuild(true);
+                    });
+                });
+        }
+        readonly List<ToolStripMenuItem> miEvery = new List<ToolStripMenuItem>();
+
+        void BuildMenus()
+        {
+            DarkRenderer rnd = new DarkRenderer();
+            foreach (ContextMenuStrip m in new ContextMenuStrip[] { gearMenu, itemMenu, trayMenu })
+            {
+                m.Renderer = rnd; m.Font = UI.FBtn; m.ShowImageMargin = false; m.ShowCheckMargin = m == gearMenu;
+            }
+            gearMenu.Items.Add("Fuentes de noticias…", null, delegate { ShowSources(); });
+            gearMenu.Items.Add("Marcar todo como visto", null, delegate { newSince = DateTime.UtcNow.Ticks; Rebuild(true); });
+            gearMenu.Items.Add(new ToolStripSeparator());
+            ToolStripMenuItem every = new ToolStripMenuItem("Actualizar automáticamente cada");
+            int[] mins = { 15, 30, 60, 180 };
+            string[] labels = { "15 minutos", "30 minutos", "1 hora", "3 horas" };
+            for (int i = 0; i < mins.Length; i++)
+            {
+                ToolStripMenuItem mi = new ToolStripMenuItem(labels[i]);
+                mi.Tag = mins[i];
+                mi.Click += delegate(object s, EventArgs e) { cfg.RefreshMin = (int)((ToolStripMenuItem)s).Tag; Store.SaveCfg(cfg); UpdateStatus(null); };
+                miEvery.Add(mi);
+                every.DropDownItems.Add(mi);
+            }
+            ToolStripDropDownMenu dd = (ToolStripDropDownMenu)every.DropDown;
+            dd.Renderer = rnd; dd.ShowImageMargin = false; dd.ShowCheckMargin = true; dd.Font = UI.FBtn;
+            gearMenu.Items.Add(every);
+            miStart = new ToolStripMenuItem("Iniciar con Windows (en la bandeja)");
+            miStart.Click += delegate { SetAutoStart(!GetAutoStart()); };
+            gearMenu.Items.Add(miStart);
+            miTray = new ToolStripMenuItem("Al cerrar, seguir en la bandeja y avisar de noticias");
+            miTray.Click += delegate { cfg.KeepInTray = !cfg.KeepInTray; Store.SaveCfg(cfg); };
+            gearMenu.Items.Add(miTray);
+            miTr = new ToolStripMenuItem("Traducir al español las noticias en inglés");
+            miTr.Click += delegate
+            {
+                cfg.Translate = !cfg.Translate; Tr.On = cfg.Translate; Store.SaveCfg(cfg);
+                Rebuild(true);
+                StartTranslate();
+            };
+            gearMenu.Items.Add(miTr);
+            gearMenu.Items.Add(new ToolStripSeparator());
+            gearMenu.Items.Add("Acerca de", null, delegate
+            {
+                MessageBox.Show(this, "Noticias Tech " + Application.ProductVersion + "\r\n\r\nReúne los titulares de " + sources.Count +
+                    " fuentes de tecnología (RSS públicos).\r\nAl hacer clic en una noticia se abre en su navegador, en el sitio original.\r\n\r\nDatos guardados en:\r\n" + Paths.Dir,
+                    "Acerca de", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            });
+
+            itemMenu.Items.Add("Abrir en el navegador", null, delegate { if (ctxArticle != null) OpenArticle(ctxArticle); });
+            itemMenu.Items.Add("Copiar enlace", null, delegate { if (ctxArticle != null) try { Clipboard.SetText(ctxArticle.L); } catch { } });
+            itemMenu.Items.Add("Copiar título y enlace", null, delegate { if (ctxArticle != null) try { Clipboard.SetText(Tr.T(ctxArticle) +"\r\n" + ctxArticle.L); } catch { } });
+            itemMenu.Items.Add("Marcar como no leída", null, delegate { if (ctxArticle != null) { read.Remove(ctxArticle.K); list.Invalidate(); } });
+
+            trayMenu.Items.Add("Abrir Noticias Tech", null, delegate { ShowFromTray(); });
+            trayMenu.Items.Add("Actualizar ahora", null, delegate { StartRefresh(); });
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add("Salir", null, delegate { exiting = true; Close(); });
+        }
+
+        void SyncMenu()
+        {
+            miStart.Checked = GetAutoStart();
+            miTray.Checked = cfg.KeepInTray;
+            miTr.Checked = cfg.Translate;
+            foreach (ToolStripMenuItem mi in miEvery) mi.Checked = (int)mi.Tag == cfg.RefreshMin;
+        }
+
+        static bool GetAutoStart()
+        {
+            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey)) return k != null && k.GetValue("NoticiasTech") != null; }
+            catch { return false; }
+        }
+
+        void SetAutoStart(bool on)
+        {
+            try
+            {
+                using (RegistryKey k = Registry.CurrentUser.OpenSubKey(RunKey, true))
+                {
+                    if (k == null) return;
+                    if (on) k.SetValue("NoticiasTech", "\"" + Application.ExecutablePath + "\" /min");
+                    else k.DeleteValue("NoticiasTech", false);
+                }
+                if (on && !cfg.KeepInTray) { cfg.KeepInTray = true; Store.SaveCfg(cfg); }
+            }
+            catch (Exception ex) { MessageBox.Show(this, "No se pudo cambiar el inicio con Windows:\r\n" + ex.Message, Text); }
+        }
+
+        void ShowSources()
+        {
+            using (SourcesForm f = new SourcesForm(sources, cfg))
+            {
+                f.ShowDialog(this);
+                if (f.Changed) { Store.SaveCfg(cfg); StartRefresh(); }
+            }
+        }
+
+        // --- ventana / bandeja
+        protected override void SetVisibleCore(bool value)
+        {
+            if (startHidden) { value = false; if (!IsHandleCreated) CreateHandle(); }
+            base.SetVisibleCore(value);
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            UI.DarkTitle(this);
+            BeginInvoke((MethodInvoker)delegate { StartRefresh(); });
+        }
+
+        public void ShowFromTray()
+        {
+            startHidden = false;
+            Show();
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Activate();
+            Rebuild(true);
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (!exiting && cfg.KeepInTray && e.CloseReason == CloseReason.UserClosing)
+            {
+                e.Cancel = true;
+                Hide();
+                newSince = DateTime.UtcNow.Ticks;
+                SaveAll();
+                return;
+            }
+            tray.Visible = false;
+            cfg.LastClosed = DateTime.UtcNow.Ticks;
+            SaveAll();
+            base.OnFormClosing(e);
+        }
+
+        void SaveAll()
+        {
+            HashSet<string> alive = new HashSet<string>(store.Snapshot().Select(a => a.K));
+            read.RemoveWhere(k => !alive.Contains(k));
+            cfg.Read = read.ToList();
+            Store.SaveCfg(cfg);
+            store.Save();
+        }
+
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if (e.KeyCode == Keys.F5) { StartRefresh(); e.Handled = true; }
+            else if (e.Control && e.KeyCode == Keys.F) { search.Box.Focus(); search.Box.SelectAll(); e.Handled = true; e.SuppressKeyPress = true; }
+            else if (e.KeyCode == Keys.Escape && search.Box.Focused) { search.Box.Text = ""; list.Focus(); e.Handled = true; e.SuppressKeyPress = true; }
+            base.OnKeyDown(e);
+        }
+
+        // --- datos
+        void OpenArticle(Article a)
+        {
+            if (!Net.IsHttp(a.L)) return;
+            read.Add(a.K);
+            try { Process.Start(new ProcessStartInfo(a.L) { UseShellExecute = true }); }
+            catch (Exception ex) { MessageBox.Show(this, "No se pudo abrir el navegador:\r\n" + ex.Message, Text); }
+        }
+
+        static string DayName(DateTime local)
+        {
+            DateTime today = DateTime.Now.Date;
+            if (local.Date == today) return "Hoy";
+            if (local.Date == today.AddDays(-1)) return "Ayer";
+            string s = local.ToString("dddd d 'de' MMMM", new CultureInfo("es-ES"));
+            return char.ToUpper(s[0]) + s.Substring(1);
+        }
+
+        void Rebuild(bool keepScroll)
+        {
+            List<Article> all = store.Snapshot();
+            Dictionary<string, int> counts = new Dictionary<string, int>();
+            foreach (NavItem n in nav) counts[n.Text] = 0;
+            List<Article> show = new List<Article>();
+            foreach (Article a in all)
+            {
+                if (cfg.Lang != "todos" && a.Lg != cfg.Lang) continue;
+                if (query.Length > 0)
+                {
+                    if (a.N == null) a.N = Txt.Norm(a.T + " " + a.S + " " + a.Src + " " + a.TE + " " + a.SE);
+                    bool ok = true;
+                    foreach (string w in query.Split(' ')) if (w.Length > 0 && a.N.IndexOf(w, StringComparison.Ordinal) < 0) { ok = false; break; }
+                    if (!ok) continue;
+                }
+                bool isNew = a.F > newSince && !read.Contains(a.K);
+                counts["Todas"]++;
+                if (isNew) counts["Nuevas"]++;
+                if (counts.ContainsKey(a.C)) counts[a.C]++; else counts[Cats.Gen]++;
+                if (cat == "Todas" || (cat == "Nuevas" && isNew) || a.C == cat) show.Add(a);
+            }
+            show.Sort(delegate(Article x, Article y) { int c = y.D.CompareTo(x.D); return c != 0 ? c : string.CompareOrdinal(x.K, y.K); });
+
+            List<Row> rows = new List<Row>(show.Count + 8);
+            string lastDay = null;
+            foreach (Article a in show)
+            {
+                string day = DayName(new DateTime(a.D, DateTimeKind.Utc).ToLocalTime());
+                if (day != lastDay) { rows.Add(new Row { Header = day }); lastDay = day; }
+                rows.Add(new Row { A = a });
+            }
+            // cantidad por dia en el encabezado
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (rows[i].A != null) continue;
+                int n = 0;
+                for (int j = i + 1; j < rows.Count && rows[j].A != null; j++) n++;
+                rows[i].Header += "   ·   " + n + (n == 1 ? " noticia" : " noticias");
+            }
+            foreach (NavItem n in nav) { n.CountText = counts[n.Text].ToString("#,0", new CultureInfo("es-ES")); n.Invalidate(); }
+            list.EmptyText = refreshing && all.Count == 0 ? "Consultando las fuentes por primera vez…"
+                : query.Length > 0 ? "No hay noticias que coincidan con la búsqueda."
+                : cat == "Nuevas" ? "No hay noticias nuevas desde la última vez."
+                : all.Count == 0 ? "Sin noticias todavía. Revise la conexión a internet y pulse Actualizar."
+                : "No hay noticias en este filtro.";
+            list.SetRows(rows, keepScroll);
+        }
+
+        void UpdateStatus(string progress)
+        {
+            if (progress != null) { status.Text = progress; return; }
+            if (refreshing) return;
+            string s;
+            if (lastRefresh == DateTime.MinValue)
+                s = store.Count > 0 ? "Mostrando las noticias guardadas" : "Sin actualizar todavía";
+            else
+                s = "Actualizado " + Txt.Ago(lastRefresh) + " (" + lastRefresh.ToLocalTime().ToString("HH:mm") + ")";
+            if (okSources >= 0) s += "   ·   respondieron " + okSources + " de " + sources.Count(x => x.Enabled) + " fuentes";
+            s += "   ·   " + store.Count.ToString("#,0", new CultureInfo("es-ES")) + " noticias de los últimos " + Store.KeepDays + " días";
+            s += "   ·   se actualiza cada " + (cfg.RefreshMin >= 60 ? (cfg.RefreshMin / 60) + " h" : cfg.RefreshMin + " min");
+            if (trNote.Length > 0) s += "   ·   " + trNote;
+            status.Text = s;
+        }
+
+        void Ui(MethodInvoker a)
+        {
+            try { if (IsHandleCreated && !IsDisposed) BeginInvoke(a); } catch { }
+        }
+
+        public void StartRefresh()
+        {
+            if (refreshing) return;
+            List<Source> act = sources.Where(s => s.Enabled).ToList();
+            if (act.Count == 0) { UpdateStatus("No hay fuentes activas. Active alguna en Opciones > Fuentes de noticias."); return; }
+            refreshing = true;
+            lastTry = DateTime.UtcNow;
+            btnRefresh.Enabled = false; btnRefresh.Text = "Actualizando…";
+            UpdateStatus("Consultando " + act.Count + " fuentes…");
+            if (store.Count == 0) Rebuild(false);
+            bool firstRun = cfg.LastClosed == 0 && newSince == long.MaxValue;
+
+            Thread t = new Thread(delegate()
+            {
+                int done = 0, ok = 0, added = 0;
+                List<Article> fresh = new List<Article>();
+                object lk = new object();
+                DateTime lastPaint = DateTime.UtcNow;
+                Feed.FetchAll(act, delegate(Source s, List<Article> items)
+                {
+                    bool repaint = false; int d, o;
+                    lock (lk)
+                    {
+                        done++;
+                        if (items != null) { ok++; added += store.Merge(items, fresh); }
+                        d = done; o = ok;
+                        if ((DateTime.UtcNow - lastPaint).TotalMilliseconds > 900) { lastPaint = DateTime.UtcNow; repaint = true; }
+                    }
+                    Ui(delegate
+                    {
+                        UpdateStatus("Consultando fuentes… " + d + " de " + act.Count + "   ·   " + s.Name);
+                        if (repaint && Visible) Rebuild(true);
+                    });
+                });
+                store.Prune();
+                store.Save();
+                int total = added, okFinal = ok;
+                Ui(delegate
+                {
+                    refreshing = false;
+                    okSources = okFinal;
+                    if (okFinal > 0) lastRefresh = DateTime.UtcNow;
+                    if (firstRun && okFinal > 0) newSince = DateTime.UtcNow.Ticks;
+                    btnRefresh.Enabled = true; btnRefresh.Text = "Actualizar";
+                    Rebuild(true);
+                    UpdateStatus(okFinal == 0 ? "No respondió ninguna fuente. Revise la conexión a internet." : null);
+                    if (okFinal > 0) StartTranslate();
+                    if (!Visible && total > 0 && !firstRun && fresh.Count > 0)
+                    {
+                        Article topA = fresh.OrderByDescending(x => x.D).First();
+                        try { tray.ShowBalloonTip(8000, total == 1 ? "1 noticia nueva" : total + " noticias nuevas", Tr.T(topA) + "\r\n— " + topA.Src, ToolTipIcon.None); } catch { }
+                    }
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+    }
+
+    // ------------------------------------------------------------------ entrada
+    static class Program
+    {
+        // Diagnostico: NoticiasTech.exe /probar-fuentes informe.txt
+        static void Probe(string outFile)
+        {
+            List<Source> srcs = Sources.Default();
+            srcs.AddRange(Sources.LoadExtra());
+            Dictionary<Source, List<Article>> res = new Dictionary<Source, List<Article>>();
+            Stopwatch sw = Stopwatch.StartNew();
+            Feed.FetchAll(srcs, delegate(Source s, List<Article> items) { lock (res) res[s] = items; });
+            StringBuilder sb = new StringBuilder();
+            int ok = 0, total = 0;
+            Dictionary<string, int> perCat = new Dictionary<string, int>();
+            foreach (Source s in srcs)
+            {
+                List<Article> items = res.ContainsKey(s) ? res[s] : null;
+                if (items != null && items.Count > 0) ok++;
+                int n = items == null ? 0 : items.Count;
+                total += n;
+                int img = items == null ? 0 : items.Count(a => !string.IsNullOrEmpty(a.I));
+                string newest = n == 0 ? "-" : new DateTime(items.Max(a => a.D), DateTimeKind.Utc).ToLocalTime().ToString("dd/MM HH:mm");
+                sb.AppendLine(string.Format("{0,-4}| {1,-28}| {2,3} noticias | img {3,3} | {4} | {5}", n > 0 ? "OK" : "FALLA", s.Name, n, img, newest, s.Status));
+                if (items != null)
+                {
+                    foreach (Article a in items) { int c; perCat.TryGetValue(a.C, out c); perCat[a.C] = c + 1; }
+                    foreach (Article a in items.Take(2)) sb.AppendLine("       [" + a.C + "] " + a.T);
+                }
+            }
+            sb.AppendLine();
+            sb.AppendLine("Fuentes con noticias: " + ok + " de " + srcs.Count + " · noticias: " + total + " · " + sw.Elapsed.TotalSeconds.ToString("0.0") + " s");
+            foreach (KeyValuePair<string, int> kv in perCat.OrderByDescending(k => k.Value)) sb.AppendLine("  " + kv.Key + ": " + kv.Value);
+            File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
+        }
+
+        [STAThread]
+        static int Main(string[] args)
+        {
+            Net.Init();
+            bool min = false;
+            for (int i = 0; i < args.Length; i++)
+            {
+                string a = args[i].ToLowerInvariant();
+                if (a == "/min") min = true;
+                else if (a == "/icono" && i + 1 < args.Length) { UI.WriteIco(args[i + 1]); return 0; }
+                else if (a == "/probar-fuentes" && i + 1 < args.Length) { Probe(args[i + 1]); return 0; }
+            }
+
+            bool created;
+            using (EventWaitHandle ev = new EventWaitHandle(false, EventResetMode.AutoReset, "NoticiasTech_Mostrar_v1", out created))
+            {
+                if (!created) { ev.Set(); return 0; }   // ya esta abierta: traerla al frente
+
+                try { UI.SetProcessDPIAware(); } catch { }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) UI.S = g.DpiX / 96f;
+                UI.InitFonts();
+
+                MainForm f = new MainForm(min);
+                Thread waiter = new Thread(delegate()
+                {
+                    while (true)
+                    {
+                        ev.WaitOne();
+                        try { if (f.IsDisposed) return; f.BeginInvoke((MethodInvoker)delegate { f.ShowFromTray(); }); } catch { return; }
+                    }
+                });
+                waiter.IsBackground = true;
+                waiter.Start();
+                Application.Run(f);
+            }
+            return 0;
+        }
+    }
+}
