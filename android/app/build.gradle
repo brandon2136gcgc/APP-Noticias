@@ -1,0 +1,63 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// La firma usa la llave de android/firma y una contrasena que NO esta en el repositorio:
+// llega por la variable de entorno ANDROID_KEYSTORE_PASSWORD (un "Secret" de GitHub Actions).
+def llave = file('../firma/noticias-tech.p12')
+def clave = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+def firmar = llave.exists() && clave
+
+android {
+    namespace 'io.github.brandon2136gcgc.noticiastech'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'io.github.brandon2136gcgc.noticiastech'
+        minSdk 24
+        targetSdk 34
+        // La version se sube SOLO aqui: versionName es la que ve el usuario (igual que la etiqueta del
+        // repositorio) y versionCode debe aumentar en cada publicacion para que Android acepte la actualizacion.
+        versionCode 3
+        versionName '1.3'
+    }
+
+    signingConfigs {
+        if (firmar) {
+            release {
+                storeFile llave
+                storeType 'PKCS12'
+                storePassword clave
+                keyAlias 'noticiastech'
+                keyPassword clave
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (firmar) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+    implementation 'androidx.core:core-ktx:1.13.1'
+    implementation 'androidx.recyclerview:recyclerview:1.3.2'
+    implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
+    implementation 'androidx.work:work-runtime:2.9.1'
+}

@@ -1,0 +1,75 @@
+# Compila el APK de Android y lo deja en versiones/android del repositorio.
+#
+# Firma: Android solo acepta una actualizacion si esta firmada con la MISMA llave que la version
+# instalada. La llave (android/firma/noticias-tech.p12) se crea una sola vez y se guarda en el
+# repositorio cifrada con una contrasena que solo existe como "Secret" del repositorio:
+#   Settings > Secrets and variables > Actions > New repository secret
+#   Nombre: ANDROID_KEYSTORE_PASSWORD     Valor: una contrasena larga (guardela tambien en un lugar seguro)
+# Sin ese secreto se compila igualmente un APK de prueba (sin firmar, no instalable) para detectar errores.
+name: APK Android
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-android
+  cancel-in-progress: false
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Llave de firma (se crea solo la primera vez)
+        if: env.ANDROID_KEYSTORE_PASSWORD != ''
+        run: |
+          if [ ! -f android/firma/noticias-tech.p12 ]; then
+            mkdir -p android/firma
+            keytool -genkeypair -keystore android/firma/noticias-tech.p12 -storetype PKCS12 \
+              -alias noticiastech -keyalg RSA -keysize 2048 -validity 20000 \
+              -storepass:env ANDROID_KEYSTORE_PASSWORD -keypass:env ANDROID_KEYSTORE_PASSWORD \
+              -dname "CN=Noticias Tech"
+          fi
+
+      - name: Compilar
+        run: gradle -p android --no-daemon --stacktrace assembleRelease
+
+      - name: Aviso si falta la contrasena de firma
+        if: env.ANDROID_KEYSTORE_PASSWORD == ''
+        run: echo "::warning::Compila bien, pero falta el secreto ANDROID_KEYSTORE_PASSWORD - no se publico ningun APK."
+
+      - name: Guardar el APK firmado en el repositorio
+        if: env.ANDROID_KEYSTORE_PASSWORD != ''
+        run: |
+          VER=$(grep -oP "versionName\s+'\K[^']+" android/app/build.gradle)
+          mkdir -p versiones/android
+          APK="versiones/android/NoticiasTech-v$VER.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$APK"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1)
+          printf 'version=%s\nfile=%s\nsha256=%s\n' "$VER" "NoticiasTech-v$VER.apk" "$SHA" > versiones/android/ultima-version.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android/firma/noticias-tech.p12 versiones/android
+          git commit -m "APK Android v$VER [skip ci]" || echo "Sin cambios"
+          git pull --rebase origin main
+          git push origin HEAD:main
