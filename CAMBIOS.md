@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.4 — 2026-12-07
+- **Instalador para Windows** (`Instalador-NoticiasTech-v1.4.exe`): un solo archivo para llevar la app a otros equipos. Instala sin permisos de administrador, crea accesos directos, aparece en "Aplicaciones instaladas" de Windows y actualiza una versión anterior conservando noticias y ajustes.
+- Desinstalación desde Windows; pregunta antes de borrar las noticias guardadas y los ajustes.
+- Desde esta versión, Windows y Android se publican siempre juntos y con el mismo número de versión.
+
 ## v1.3 — 2026-12-07
 - **Primera versión para Android** (APK en `versiones/android`): mismas fuentes, secciones, buscador, traducción y tema oscuro que la app de Windows.
 - En Android, además: avisos de juegos gratis y de noticias nuevas en segundo plano, compartir una noticia y deslizar hacia abajo para actualizar.

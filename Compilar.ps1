@@ -1,11 +1,14 @@
-# Compila NoticiasTech.exe con el csc de .NET Framework (solo C# 5).
-# Uso:  powershell -ExecutionPolicy Bypass -File Compilar.ps1  [-Salida ruta\NoticiasTech.exe]
+# Compila NoticiasTech.exe y su instalador (Instalador-NoticiasTech-vX.Y.exe) con el csc de
+# .NET Framework (solo C# 5). La version sale de AssemblyFileVersion en NoticiasTech.cs.
+# Uso:  powershell -ExecutionPolicy Bypass -File Compilar.ps1
+#       ... -Salida ruta\prueba.exe   compila solo la app en otra ruta (sin instalador)
 param([string]$Salida)
 
 $ErrorActionPreference = 'Stop'
 $aqui = Split-Path -Parent $MyInvocation.MyCommand.Path
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 if (-not (Test-Path $csc)) { $csc = 'C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe' }
+$soloApp = [bool]$Salida
 if (-not $Salida) { $Salida = Join-Path $aqui 'NoticiasTech.exe' }
 $fuente = Join-Path $aqui 'NoticiasTech.cs'
 $ico = Join-Path $aqui 'NoticiasTech.ico'
@@ -31,3 +34,18 @@ for ($i = 1; $i -le 5; $i++) {
 }
 $v = (Get-Item $Salida).VersionInfo.FileVersion
 Write-Host "Compilado: $Salida (v$v, $([math]::Round((Get-Item $Salida).Length/1KB)) KB)"
+if ($soloApp) { return }
+
+# ---- Instalador: lleva dentro el exe recien compilado y se nombra con la version
+Get-ChildItem $aqui -Filter 'Instalador-NoticiasTech-v*.exe' | Remove-Item -Force
+$inst = Join-Path $aqui "Instalador-NoticiasTech-v$v.exe"
+$verCs = Join-Path $env:TEMP 'NoticiasTech-VersionInstalador.cs'
+Set-Content $verCs -Encoding UTF8 -Value @(
+    "[assembly: System.Reflection.AssemblyFileVersion(`"$v`")]",
+    '[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]',
+    "namespace NoticiasTechInstalador { static class Ver { public const string V = `"$v`"; } }")
+& $csc /nologo /target:winexe /optimize+ /codepage:65001 /platform:anycpu /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+    "/win32icon:$ico" "/resource:$Salida,NoticiasTech.exe" "/out:$inst" (Join-Path $aqui 'Instalador.cs') $verCs
+if ($LASTEXITCODE -ne 0) { throw 'Error al compilar el instalador' }
+Remove-Item $verCs -Force -ErrorAction SilentlyContinue
+Write-Host "Instalador: $inst ($([math]::Round((Get-Item $inst).Length/1KB)) KB)"

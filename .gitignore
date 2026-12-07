@@ -1,5 +1,6 @@
 # El exe de trabajo se genera con Compilar.ps1; los publicados van en versiones/
 /NoticiasTech.exe
+/Instalador-NoticiasTech-v*.exe
 *.tmp
 *.pdb
 # Android (cuando exista el proyecto)

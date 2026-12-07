@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.2")]
+[assembly: AssemblyFileVersion("1.4")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -2282,11 +2282,69 @@ namespace NoticiasTech
             File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
         }
 
+        // Desinstalacion (la registra el instalador):  NoticiasTech.exe /desinstalar [/silencioso]
+        // Solo actua si esta copia es la instalada; en modo silencioso nunca borra noticias ni ajustes.
+        static int Uninstall(bool silent)
+        {
+            const string unKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\NoticiasTech";
+            const string title = "Desinstalar Noticias Tech";
+            string exe = Application.ExecutablePath, dir = Path.GetDirectoryName(exe), reg = null;
+            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(unKey)) if (k != null) reg = k.GetValue("InstallLocation") as string; } catch { }
+            if (reg == null || !string.Equals(reg.TrimEnd('\\'), dir.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            {
+                if (!silent) MessageBox.Show("Esta copia de Noticias Tech no se instaló con el instalador, así que no hay nada que desinstalar.\r\nPara quitarla basta con borrar el archivo:\r\n" + exe, title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return 1;
+            }
+            string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoticiasTech");
+            bool delData = false;
+            if (!silent)
+            {
+                if (MessageBox.Show("Se quitará Noticias Tech de este equipo:\r\n\r\n  •  el programa (" + dir + ")\r\n  •  los accesos directos del escritorio y del menú Inicio\r\n  •  el inicio con Windows\r\n\r\n¿Continuar?",
+                        title, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return 2;
+                if (Directory.Exists(data))
+                {
+                    long bytes = 0; int files = 0;
+                    try { foreach (string f in Directory.GetFiles(data, "*", SearchOption.AllDirectories)) { bytes += new FileInfo(f).Length; files++; } } catch { }
+                    delData = MessageBox.Show("¿Borrar también las noticias guardadas y los ajustes?\r\n\r\n" + data + "\r\n" + files + " archivos, " + (bytes / 1048576.0).ToString("0.0") + " MB. No se puede deshacer.\r\n\r\nElija No si piensa volver a instalar la app.",
+                        title, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) == DialogResult.Yes;
+                }
+            }
+            int me = Process.GetCurrentProcess().Id;
+            foreach (Process p in Process.GetProcessesByName("NoticiasTech"))
+            {
+                try
+                {
+                    if (p.Id == me || !string.Equals(p.MainModule.FileName, exe, StringComparison.OrdinalIgnoreCase)) continue;
+                    p.CloseMainWindow();
+                    if (!p.WaitForExit(2500)) { p.Kill(); p.WaitForExit(3000); }
+                }
+                catch { }
+            }
+            foreach (Environment.SpecialFolder sf in new Environment.SpecialFolder[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.DesktopDirectory })
+                try { File.Delete(Path.Combine(Environment.GetFolderPath(sf), "Noticias Tech.lnk")); } catch { }
+            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true)) if (k != null) k.DeleteValue("NoticiasTech", false); } catch { }
+            try { Registry.CurrentUser.DeleteSubKeyTree(unKey, false); } catch { }
+            if (delData) try { Directory.Delete(data, true); } catch { }
+            // El .exe no puede borrarse a si mismo mientras corre: lo hace cmd un instante despues.
+            // rmdir sin /s solo quita la carpeta si quedo vacia.
+            try
+            {
+                ProcessStartInfo psi = new ProcessStartInfo("cmd.exe", "/c ping 127.0.0.1 -n 3 >nul & del /f /q \"" + exe + "\" & rmdir \"" + dir + "\"");
+                psi.CreateNoWindow = true; psi.UseShellExecute = false; psi.WorkingDirectory = Path.GetTempPath();
+                Process.Start(psi);
+            }
+            catch { }
+            if (!silent) MessageBox.Show("Noticias Tech se desinstaló de este equipo.", title, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return 0;
+        }
+
         [STAThread]
         static int Main(string[] args)
         {
             Net.Init();
             bool min = false;
+            if (args.Any(x => x.ToLowerInvariant() == "/desinstalar"))
+                return Uninstall(args.Any(x => x.ToLowerInvariant() == "/silencioso"));
             for (int i = 0; i < args.Length; i++)
             {
                 string a = args[i].ToLowerInvariant();
