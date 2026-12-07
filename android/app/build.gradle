@@ -17,10 +17,10 @@ android {
         applicationId 'io.github.brandon2136gcgc.noticiastech'
         minSdk 24
         targetSdk 34
-        // La version se sube SOLO aqui: versionName es la que ve el usuario (igual que la etiqueta del
-        // repositorio) y versionCode debe aumentar en cada publicacion para que Android acepte la actualizacion.
-        versionCode 4
-        versionName '1.4'
+        // NO cambiar a mano: Publicar.ps1 pone aqui la misma version que la app de Windows
+        // (AssemblyFileVersion en NoticiasTech.cs) y sube versionCode de uno en uno.
+        versionCode 5
+        versionName '1.5'
     }
 
     signingConfigs {

@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.5 — 2026-12-07
+- **Android: la traducción ya no se queda a medias.** Antes solo arrancaba al terminar una actualización hecha desde la pantalla y, si se interrumpía o fallaba, muchas noticias quedaban en inglés. Ahora se reanuda sola al abrir la app y cada minuto mientras quede algo pendiente.
+- Android: la barra de estado dice cuántas noticias faltan por traducir y, si el traductor falla, el motivo. El indicador de "actualizando" ya no se queda girando.
+- Windows: si el traductor falla, reintenta cada minuto en lugar de esperar a la siguiente actualización.
+
 ## v1.4 — 2026-12-07
 - **Instalador para Windows** (`Instalador-NoticiasTech-v1.4.exe`): un solo archivo para llevar la app a otros equipos. Instala sin permisos de administrador, crea accesos directos, aparece en "Aplicaciones instaladas" de Windows y actualiza una versión anterior conservando noticias y ajustes.
 - Desinstalación desde Windows; pregunta antes de borrar las noticias guardadas y los ajustes.

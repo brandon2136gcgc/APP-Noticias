@@ -228,6 +228,17 @@ object Repo {
         a.n = null
     }
 
+    @Volatile private var lastTrFail: Long = 0L
+
+    /** Arranca la traduccion en segundo plano si queda algo pendiente y no hay ya una en marcha.
+     *  Tras un fallo del traductor espera un minuto antes de reintentar. */
+    fun ensureTranslating() {
+        if (!translate || translating.get() || refreshing.get()) return
+        if (System.currentTimeMillis() - lastTrFail < 60000L) return
+        if (pendingTranslation() == 0) return
+        Thread { translateBlocking(600000L) }.start()
+    }
+
     /** Traduce lo pendiente, primero lo mas reciente, durante maxMs como mucho. */
     fun translateBlocking(maxMs: Long) {
         if (!translate) return
@@ -269,7 +280,10 @@ object Repo {
                 } catch (e: Exception) {
                     trError = Net.explain(e)
                     fails++
-                    if (fails >= 3) break
+                    if (fails >= 3) {
+                        lastTrFail = System.currentTimeMillis()
+                        break
+                    }
                     Thread.sleep(4000L * fails)
                     i = start
                     continue
@@ -280,6 +294,7 @@ object Repo {
             save()
         } catch (e: Exception) {
             trError = Net.explain(e)
+            lastTrFail = System.currentTimeMillis()
         } finally {
             translating.set(false)
             ping(true)

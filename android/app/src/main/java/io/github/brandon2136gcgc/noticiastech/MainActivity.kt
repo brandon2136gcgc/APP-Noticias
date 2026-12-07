@@ -60,7 +60,10 @@ class MainActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             if (!Repo.refreshing.get() && System.currentTimeMillis() - Repo.lastRefresh > 30 * 60000L) startRefresh()
-            else updateStatus()
+            else {
+                Repo.ensureTranslating()
+                updateStatus()
+            }
             ui.postDelayed(this, 60000L)
         }
     }
@@ -112,7 +115,14 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         Repo.visible = true
-        Repo.listener = { rebuild(true) }
+        Repo.listener = {
+            if (!Repo.refreshing.get()) {
+                swipe.isRefreshing = false
+                Repo.ensureTranslating()
+            }
+            rebuild(true)
+        }
+        Repo.ensureTranslating()
         val exit = Repo.lastExit
         val now = System.currentTimeMillis()
         // "Nuevas" = lo que llego desde la ultima vez que se dejo la app un buen rato
@@ -283,7 +293,7 @@ class MainActivity : Activity() {
                 2 -> {
                     Repo.translate = !Repo.translate
                     rebuild(true)
-                    if (Repo.translate) Thread { Repo.translateBlocking(600000L) }.start()
+                    Repo.ensureTranslating()
                 }
                 3 -> {
                     Repo.notifyFree = !Repo.notifyFree
@@ -381,7 +391,7 @@ class MainActivity : Activity() {
                 swipe.isRefreshing = false
                 rebuild(true)
             }
-            Repo.translateBlocking(600000L)
+            Repo.ensureTranslating()
         }.start()
     }
 
@@ -482,7 +492,11 @@ class MainActivity : Activity() {
         sb.append("  ·  ").append(Repo.count()).append(" noticias")
         if (Repo.translate) {
             val left = Repo.pendingTranslation()
-            if (left > 0) sb.append("  ·  ").append(left).append(" por traducir")
+            if (left > 0) {
+                sb.append("  ·  ").append(left).append(" por traducir")
+                val err = Repo.trError
+                if (err != null) sb.append(" (").append(err).append(")")
+            }
         }
         status.text = sb.toString()
     }

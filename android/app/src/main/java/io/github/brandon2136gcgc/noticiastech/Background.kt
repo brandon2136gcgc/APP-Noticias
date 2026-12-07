@@ -23,7 +23,7 @@ class RefreshWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params
             Repo.init(applicationContext)
             val wasFirst = Repo.firstRun
             val fresh = Repo.refreshBlocking(null) ?: return Result.success()
-            Repo.translateBlocking(90000L)
+            Repo.translateBlocking(240000L)
             if (!wasFirst && !Repo.visible) Notifier.show(applicationContext, fresh)
         } catch (e: Throwable) {
             // se reintenta en el siguiente ciclo
