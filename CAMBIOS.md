@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.7 — 2026-12-07
+- **Traducción: se arregla la causa de que las noticias siguieran en inglés.** El traductor gratuito de Google limita por red a quien le pide demasiado, y las dos apps le pedían título y resumen de todo a la vez y reintentaban cada minuto, con lo que el bloqueo no se levantaba nunca.
+- Ahora se traducen primero solo los títulos (unas 8 veces menos texto) y los resúmenes después, despacio.
+- Cuando Google limita la red, la app deja de insistir: espera 15 min, 30 min, 1 h… hasta 4 h entre intentos, y la barra de estado dice a qué hora reintenta.
+
 ## v1.6 — 2026-12-07
 - **Actualización automática.** Las dos apps buscan solas la versión nueva en este repositorio, la descargan, comprueban su huella SHA-256 y se actualizan sin reinstalar. También hay "Buscar actualización de la app" en el menú.
 - Android: descarga el APK nuevo y lo instala encima conservando noticias y ajustes. La primera vez Android pide una confirmación; desde Android 12, las siguientes se instalan sin preguntar (en versiones anteriores Android pide confirmar cada vez). Avisa con una notificación cuando termina.

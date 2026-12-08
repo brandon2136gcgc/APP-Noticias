@@ -511,7 +511,7 @@ class MainActivity : Activity() {
             val left = Repo.pendingTranslation()
             if (left > 0) {
                 sb.append("  ·  ").append(left).append(" por traducir")
-                val err = Repo.trError
+                val err = Repo.trNote()
                 if (err != null) sb.append(" (").append(err).append(")")
             }
         }

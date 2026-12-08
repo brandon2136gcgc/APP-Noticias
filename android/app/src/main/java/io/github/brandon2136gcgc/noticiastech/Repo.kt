@@ -206,6 +206,8 @@ object Repo {
     }
 
     // --- traduccion ingles -> espanol (servicio web gratuito de Google, no oficial)
+    // Google limita por red a quien le pide demasiado. Por eso: primero solo los titulos (poco texto),
+    // los resumenes despues y despacio, y si Google responde con un bloqueo se le deja en paz un buen rato.
     private fun callTranslate(lines: List<String>): List<String> {
         val body = ("q=" + URLEncoder.encode(lines.joinToString("\n"), "UTF-8")).toByteArray(Charsets.UTF_8)
         val raw = Net.post(
@@ -221,81 +223,141 @@ object Repo {
         return sb.toString().split('\n')
     }
 
-    private fun setTr(a: Article, t: String?, s: String?) {
-        val tt = (t ?: "").trim()
-        a.se = if (a.s.isEmpty()) "" else (s ?: "").trim()
+    private fun setTitle(a: Article, t: String) {
+        val tt = t.trim()
         a.te = if (tt.isNotEmpty()) tt else a.t
+        if (a.s.isEmpty()) a.se = ""
         a.n = null
     }
 
+    private fun setSummary(a: Article, s: String) {
+        val ss = s.trim()
+        a.se = if (ss.isNotEmpty()) ss else a.s
+        a.n = null
+    }
+
+    /** Resumenes que aun estan en ingles (su titulo ya se tradujo). */
+    fun pendingSummaries(): Int =
+        synchronized(lock) { map.values.count { it.lg == "en" && !it.te.isNullOrEmpty() && it.se == null && it.s.isNotEmpty() } }
+
     @Volatile private var lastTrFail: Long = 0L
 
+    /** Hasta cuando no se le pide nada al traductor porque Google limito esta red (0 = libre). */
+    val trBlockedUntil: Long get() = prefs.getLong("trBloqueo", 0L)
+
+    // Respuestas con las que Google avisa de que esta limitando las peticiones
+    private fun isBlock(e: Throwable): Boolean = e is HttpError && (e.code == 429 || e.code == 403 || e.code == 503 || e.code in 300..399)
+
+    private fun blockMsg(until: Long): String = "Google limitó el traductor en esta red; se reintenta a las " +
+        java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(until))
+
+    /** Motivo por el que quedan noticias sin traducir, si se conoce. */
+    fun trNote(): String? {
+        val until = trBlockedUntil
+        if (System.currentTimeMillis() < until) return blockMsg(until)
+        return trError
+    }
+
+    private fun trBlocked() {
+        // 15 min, 30 min, 1 h, 2 h y como mucho 4 h entre intentos
+        val step = minOf(maxOf(prefs.getLong("trEspera", 0L) * 2, 15 * 60000L), 4 * 3600000L)
+        val until = System.currentTimeMillis() + step
+        prefs.edit().putLong("trEspera", step).putLong("trBloqueo", until).apply()
+        trError = "Google limitó el traductor en esta red; se reintenta a las " +
+            java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(until))
+    }
+
+    private fun trOk() {
+        if (prefs.getLong("trEspera", 0L) != 0L) prefs.edit().putLong("trEspera", 0L).putLong("trBloqueo", 0L).apply()
+    }
+
     /** Arranca la traduccion en segundo plano si queda algo pendiente y no hay ya una en marcha.
-     *  Tras un fallo del traductor espera un minuto antes de reintentar. */
+     *  Tras un fallo espera dos minutos; tras un bloqueo de Google, lo que diga trBlockedUntil. */
     fun ensureTranslating() {
         if (!translate || translating.get() || refreshing.get()) return
-        if (System.currentTimeMillis() - lastTrFail < 60000L) return
-        if (pendingTranslation() == 0) return
+        val now = System.currentTimeMillis()
+        if (now < trBlockedUntil || now - lastTrFail < 120000L) return
+        if (pendingTranslation() == 0 && pendingSummaries() == 0) return
         Thread { translateBlocking(600000L) }.start()
+    }
+
+    /** Traduce por lotes una linea por noticia. Devuelve false si hubo que parar por un fallo o un bloqueo. */
+    private fun runBatches(
+        pend: List<Article>, maxItems: Int, pauseMs: Long, limit: Long,
+        text: (Article) -> String, set: (Article, String) -> Unit
+    ): Boolean {
+        var i = 0
+        var fails = 0
+        while (i < pend.size && translate && System.currentTimeMillis() < limit) {
+            val start = i
+            val batch = ArrayList<Article>()
+            val lines = ArrayList<String>()
+            var chars = 0
+            while (i < pend.size && batch.size < maxItems) {
+                val line = text(pend[i]).replace('\n', ' ').replace('\r', ' ')
+                if (batch.isNotEmpty() && chars + line.length + 1 > 3600) break
+                batch.add(pend[i])
+                lines.add(line)
+                chars += line.length + 1
+                i++
+            }
+            try {
+                val res = callTranslate(lines)
+                if (res.size == lines.size) {
+                    for (k in batch.indices) set(batch[k], res[k])
+                } else {
+                    // el servicio unio o partio lineas: una por una, despacio
+                    for (k in batch.indices) {
+                        set(batch[k], callTranslate(listOf(lines[k])).joinToString(" "))
+                        Thread.sleep(500)
+                    }
+                }
+                fails = 0
+                trOk()
+            } catch (e: Exception) {
+                if (isBlock(e)) {
+                    trBlocked()
+                    return false
+                }
+                trError = Net.explain(e)
+                fails++
+                if (fails >= 3) {
+                    lastTrFail = System.currentTimeMillis()
+                    return false
+                }
+                Thread.sleep(4000L * fails)
+                i = start
+                continue
+            }
+            ping(false)
+            Thread.sleep(pauseMs)
+        }
+        return true
     }
 
     /** Traduce lo pendiente, primero lo mas reciente, durante maxMs como mucho. */
     fun translateBlocking(maxMs: Long) {
         if (!translate) return
+        if (System.currentTimeMillis() < trBlockedUntil) return
         if (!translating.compareAndSet(false, true)) return
         try {
             trError = null
-            val pend = snapshot().filter { it.lg == "en" && it.te.isNullOrEmpty() }.sortedByDescending { it.d }
             val limit = System.currentTimeMillis() + maxMs
-            var i = 0
-            var fails = 0
-            while (i < pend.size && translate && System.currentTimeMillis() < limit) {
-                val batch = ArrayList<Article>()
-                val lines = ArrayList<String>()
-                var chars = 0
-                val start = i
-                while (i < pend.size && batch.size < 12) {
-                    val a = pend[i]
-                    val len = a.t.length + a.s.length + 2
-                    if (batch.isNotEmpty() && chars + len > 3600) break
-                    batch.add(a)
-                    lines.add(a.t.replace('\n', ' '))
-                    lines.add(if (a.s.isEmpty()) "-" else a.s.replace('\n', ' '))
-                    chars += len
-                    i++
-                }
-                try {
-                    val res = callTranslate(lines)
-                    if (res.size == lines.size) {
-                        for (k in batch.indices) setTr(batch[k], res[2 * k], res[2 * k + 1])
-                    } else {
-                        for (a in batch) {
-                            val t = callTranslate(listOf(a.t)).joinToString(" ")
-                            val s = if (a.s.isEmpty()) "" else callTranslate(listOf(a.s)).joinToString(" ")
-                            setTr(a, t, s)
-                            Thread.sleep(150)
-                        }
-                    }
-                    fails = 0
-                } catch (e: Exception) {
-                    trError = Net.explain(e)
-                    fails++
-                    if (fails >= 3) {
-                        lastTrFail = System.currentTimeMillis()
-                        break
-                    }
-                    Thread.sleep(4000L * fails)
-                    i = start
-                    continue
-                }
-                ping(false)
-                Thread.sleep(300)
+            val titles = snapshot().filter { it.lg == "en" && it.te.isNullOrEmpty() }.sortedByDescending { it.d }
+            if (runBatches(titles, 30, 1500L, limit, { it.t }, { a, r -> setTitle(a, r) })) {
+                val sums = snapshot().filter { it.lg == "en" && !it.te.isNullOrEmpty() && it.se == null && it.s.isNotEmpty() }
+                    .sortedByDescending { it.d }
+                runBatches(sums, 12, 4000L, limit, { it.s }, { a, r -> setSummary(a, r) })
             }
-            save()
         } catch (e: Exception) {
             trError = Net.explain(e)
             lastTrFail = System.currentTimeMillis()
         } finally {
+            try {
+                save()
+            } catch (e: Exception) {
+                // se guardara en la siguiente pasada
+            }
             translating.set(false)
             ping(true)
         }

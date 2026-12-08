@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.6")]
+[assembly: AssemblyFileVersion("1.7")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -63,6 +63,8 @@ namespace NoticiasTech
         public bool KeepInTray = false;
         public bool Translate = true;
         public long LastClosed = 0;
+        public long TrBlockedUntil = 0;   // el traductor de Google limito esta red hasta entonces (ticks UTC)
+        public int TrWaitMin = 0;
         public List<string> Disabled = new List<string>();
         public List<string> Read = new List<string>();
     }
@@ -941,18 +943,52 @@ namespace NoticiasTech
             return string.Join(" ", Call(l)).Trim();
         }
 
-        static void Set(Article a, string t, string s)
+        static void SetTitle(Article a, string t)
         {
             t = (t ?? "").Trim();
-            a.SE = string.IsNullOrEmpty(a.S) ? "" : (s ?? "").Trim();
             a.TE = t.Length > 0 ? t : a.T;
+            if (string.IsNullOrEmpty(a.S)) a.SE = "";
             a.N = null;
+        }
+
+        static void SetSummary(Article a, string s)
+        {
+            s = (s ?? "").Trim();
+            a.SE = s.Length > 0 ? s : a.S;
+            a.N = null;
+        }
+
+        public static bool TitlePending(Article a) { return a.Lg == "en" && string.IsNullOrEmpty(a.TE); }
+        public static bool SummaryPending(Article a) { return a.Lg == "en" && !string.IsNullOrEmpty(a.TE) && a.SE == null && !string.IsNullOrEmpty(a.S); }
+
+        // Google limita por red a quien le pide demasiado: cuando responde con un bloqueo
+        // se le deja en paz 15 min, 30 min, 1 h, 2 h y como mucho 4 h entre intentos.
+        public static long BlockedUntil;   // ticks UTC; 0 = libre
+        public static int WaitMin;
+
+        public static bool Blocked { get { return DateTime.UtcNow.Ticks < BlockedUntil; } }
+
+        static string BlockMsg()
+        {
+            return "Google limitó el traductor en esta red; se reintenta a las " + new DateTime(BlockedUntil, DateTimeKind.Utc).ToLocalTime().ToString("HH:mm");
+        }
+
+        /// <summary>Motivo por el que quedan noticias sin traducir, si se conoce.</summary>
+        public static string Note { get { return Blocked ? BlockMsg() : LastError; } }
+
+        static bool IsBlock(Exception ex)
+        {
+            WebException we = ex as WebException;
+            HttpWebResponse r = we == null ? null : we.Response as HttpWebResponse;
+            if (r == null) return false;
+            int code = (int)r.StatusCode;
+            return code == 429 || code == 403 || code == 503 || (code >= 300 && code < 400);
         }
 
         // Traduce en segundo plano lo pendiente, primero lo mas reciente.
         public static void Start(Store store, Action progress, Action done)
         {
-            if (!On) return;
+            if (!On || Blocked) return;
             if (Interlocked.Exchange(ref running, 1) == 1) return;
             Thread t = new Thread(delegate()
             {
@@ -964,52 +1000,66 @@ namespace NoticiasTech
             t.Start();
         }
 
+        // Primero solo los titulos (poco texto y es lo que se lee); los resumenes despues y despacio.
         static void Run(Store store, Action progress)
         {
-            List<Article> pend = store.Snapshot().Where(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE)).OrderByDescending(a => a.D).ToList();
             LastError = null;
+            List<Article> titles = store.Snapshot().Where(TitlePending).OrderByDescending(a => a.D).ToList();
+            if (!Batches(titles, 30, 1500, progress, a => a.T, SetTitle)) return;
+            List<Article> sums = store.Snapshot().Where(SummaryPending).OrderByDescending(a => a.D).ToList();
+            Batches(sums, 12, 4000, progress, a => a.S, SetSummary);
+        }
+
+        /// <summary>Traduce por lotes una linea por noticia. Devuelve false si hubo que parar por un fallo o un bloqueo.</summary>
+        static bool Batches(List<Article> pend, int maxItems, int pauseMs, Action progress, Func<Article, string> text, Action<Article, string> set)
+        {
             int i = 0, fails = 0;
             while (i < pend.Count && On)
             {
                 List<Article> batch = new List<Article>();
                 List<string> lines = new List<string>();
                 int chars = 0, start = i;
-                while (i < pend.Count && batch.Count < 12)
+                while (i < pend.Count && batch.Count < maxItems)
                 {
-                    Article a = pend[i];
-                    int len = a.T.Length + (a.S ?? "").Length + 2;
-                    if (batch.Count > 0 && chars + len > 3600) break;
-                    batch.Add(a);
-                    lines.Add(a.T.Replace('\n', ' '));
-                    lines.Add(string.IsNullOrEmpty(a.S) ? "-" : a.S.Replace('\n', ' '));
-                    chars += len; i++;
+                    string line = text(pend[i]).Replace('\n', ' ').Replace('\r', ' ');
+                    if (batch.Count > 0 && chars + line.Length + 1 > 3600) break;
+                    batch.Add(pend[i]); lines.Add(line);
+                    chars += line.Length + 1; i++;
                 }
                 try
                 {
                     string[] res = Call(lines);
                     if (res.Length == lines.Count)
-                        for (int k = 0; k < batch.Count; k++) Set(batch[k], res[2 * k], res[2 * k + 1]);
+                        for (int k = 0; k < batch.Count; k++) set(batch[k], res[k]);
                     else
-                        foreach (Article a in batch)   // el servicio unio o partio lineas: una por una
+                        for (int k = 0; k < batch.Count; k++)   // el servicio unio o partio lineas: una por una, despacio
                         {
-                            string t = One(a.T);
-                            Set(a, t, string.IsNullOrEmpty(a.S) ? "" : One(a.S));
-                            Thread.Sleep(150);
+                            set(batch[k], One(lines[k]));
+                            Thread.Sleep(500);
                         }
                     fails = 0;
+                    WaitMin = 0; BlockedUntil = 0;
                 }
                 catch (Exception ex)
                 {
+                    if (IsBlock(ex))
+                    {
+                        WaitMin = Math.Min(Math.Max(WaitMin * 2, 15), 240);
+                        BlockedUntil = DateTime.UtcNow.AddMinutes(WaitMin).Ticks;
+                        LastError = BlockMsg();
+                        return false;
+                    }
                     LastError = Net.Explain(ex);
                     fails++;
-                    if (fails >= 3) return;
+                    if (fails >= 3) return false;
                     Thread.Sleep(4000 * fails);
                     i = start;
                     continue;
                 }
                 try { progress(); } catch { }
-                Thread.Sleep(300);
+                Thread.Sleep(pauseMs);
             }
+            return true;
         }
     }
 
@@ -1888,7 +1938,7 @@ namespace NoticiasTech
         {
             startHidden = hidden;
             cfg = Store.LoadCfg();
-            Tr.On = cfg.Translate;
+            Tr.On = cfg.Translate; Tr.BlockedUntil = cfg.TrBlockedUntil; Tr.WaitMin = cfg.TrWaitMin;
             read = new HashSet<string>(cfg.Read);
             sources = Sources.Default();
             sources.AddRange(Sources.LoadExtra());
@@ -1932,7 +1982,7 @@ namespace NoticiasTech
                 else
                 {
                     // Si el traductor fallo o quedo a medias, reintentar cada minuto sin esperar a la proxima actualizacion
-                    if (!refreshing && cfg.Translate && store.Snapshot().Any(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE))) StartTranslate();
+                    if (!refreshing && cfg.Translate && !Tr.Blocked && (DateTime.UtcNow - lastTrEnd).TotalMinutes >= 2 && store.Snapshot().Any(a => Tr.TitlePending(a) || Tr.SummaryPending(a))) StartTranslate();
                     if (Updater.ReadyVer != null && !Visible) { ApplyUpdate(true); return; }
                     if ((DateTime.UtcNow - lastUpdCheck).TotalHours >= 3) StartUpdateCheck(false);
                     UpdateStatus(null);
@@ -2024,26 +2074,30 @@ namespace NoticiasTech
 
         ToolStripMenuItem miStart, miTray, miTr;
         string trNote = "";
+        DateTime lastTrEnd = DateTime.MinValue;
 
         void StartTranslate()
         {
             if (!cfg.Translate) { trNote = ""; UpdateStatus(null); return; }
+            if (Tr.Blocked) { int pend = store.Snapshot().Count(Tr.TitlePending); trNote = pend == 0 ? "" : pend + " sin traducir (" + Tr.Note + ")"; UpdateStatus(null); return; }
             DateTime last = DateTime.MinValue;
             Tr.Start(store,
                 delegate
                 {
                     if ((DateTime.UtcNow - last).TotalMilliseconds < 1200) return;
                     last = DateTime.UtcNow;
-                    int left = store.Snapshot().Count(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE));
+                    int left = store.Snapshot().Count(Tr.TitlePending);
                     Ui(delegate { trNote = "traduciendo, faltan " + left; UpdateStatus(null); if (Visible) list.Invalidate(); });
                 },
                 delegate
                 {
                     store.Save();
-                    int left = store.Snapshot().Count(a => a.Lg == "en" && string.IsNullOrEmpty(a.TE));
+                    int left = store.Snapshot().Count(Tr.TitlePending);
                     Ui(delegate
                     {
-                        trNote = left == 0 ? "" : left + " sin traducir (" + (Tr.LastError ?? "traductor no disponible") + ")";
+                        lastTrEnd = DateTime.UtcNow;
+                        if (cfg.TrBlockedUntil != Tr.BlockedUntil || cfg.TrWaitMin != Tr.WaitMin) { cfg.TrBlockedUntil = Tr.BlockedUntil; cfg.TrWaitMin = Tr.WaitMin; Store.SaveCfg(cfg); }
+                        trNote = left == 0 ? "" : left + " sin traducir (" + (Tr.Note ?? "traductor no disponible") + ")";
                         UpdateStatus(null);
                         if (Visible) Rebuild(true);
                     });
