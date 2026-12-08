@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.8")]
+[assembly: AssemblyFileVersion("1.9")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -1919,7 +1919,8 @@ namespace NoticiasTech
         readonly Label status = new Label();
         readonly List<NavItem> nav = new List<NavItem>();
         readonly SearchBox search = new SearchBox();
-        readonly FlatBtn btnRefresh = new FlatBtn(), btnGear = new FlatBtn();
+        readonly FlatBtn btnRefresh = new FlatBtn(), btnGear = new FlatBtn(), btnRead = new FlatBtn();
+        List<Article> shown = new List<Article>();   // las noticias que se ven ahora (seccion, idioma y busqueda actuales)
         readonly FlatBtn[] langBtns = new FlatBtn[3];
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer(), searchTimer = new System.Windows.Forms.Timer();
         readonly NotifyIcon tray = new NotifyIcon();
@@ -2053,7 +2054,9 @@ namespace NoticiasTech
             btnRefresh.Click += delegate { StartRefresh(); };
             btnGear.Text = "Opciones  ▾";
             btnGear.Click += delegate { SyncMenu(); gearMenu.Show(btnGear, new Point(btnGear.Width - gearMenu.PreferredSize.Width, btnGear.Height + 4)); };
-            top.Controls.Add(btnRefresh); top.Controls.Add(btnGear);
+            btnRead.Text = "Marcar todas como leídas";
+            btnRead.Click += delegate { foreach (Article a in shown) read.Add(a.K); SaveAll(); Rebuild(true); };
+            top.Controls.Add(btnRefresh); top.Controls.Add(btnGear); top.Controls.Add(btnRead);
             top.Resize += delegate { LayoutTop(); };
             LayoutTop();
         }
@@ -2061,11 +2064,13 @@ namespace NoticiasTech
         void LayoutTop()
         {
             int h = UI.Z(36), y = (top.Height - h) / 2 + UI.Z(2), w = top.Width;
-            int gw = UI.Z(112), rw = UI.Z(104), lw = UI.Z(74);
+            int gw = UI.Z(112), rw = UI.Z(104), lw = UI.Z(74), mw = UI.Z(186);
             int x = w - UI.Z(16) - gw;
             btnGear.SetBounds(x, y, gw, h);
             x -= UI.Z(8) + rw;
             btnRefresh.SetBounds(x, y, rw, h);
+            x -= UI.Z(8) + mw;
+            btnRead.SetBounds(x, y, mw, h);
             x -= UI.Z(20);
             for (int i = 2; i >= 0; i--) { x -= lw; langBtns[i].SetBounds(x, y, lw - UI.Z(4), h); }
             int sw = Math.Min(UI.Z(420), x - UI.Z(16) - UI.Z(16));
@@ -2324,6 +2329,7 @@ namespace NoticiasTech
                 : cat == "Nuevas" ? "No hay noticias nuevas desde la última vez."
                 : all.Count == 0 ? "Sin noticias todavía. Revise la conexión a internet y pulse Actualizar."
                 : "No hay noticias en este filtro.";
+            shown = show;
             list.SetRows(rows, keepScroll);
         }
 

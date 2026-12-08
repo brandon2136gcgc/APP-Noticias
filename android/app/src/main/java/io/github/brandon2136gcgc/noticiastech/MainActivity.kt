@@ -166,6 +166,7 @@ class MainActivity : Activity() {
         tlp.leftMargin = dp(10)
         bar.addView(title, tlp)
         bar.addView(iconButton(android.R.drawable.ic_menu_search, "Buscar") { toggleSearch() })
+        bar.addView(iconButton(R.drawable.ic_done_all, "Marcar todas como leídas") { markAllRead() })
         bar.addView(iconButton(android.R.drawable.ic_menu_rotate, "Actualizar") { startRefresh() })
         val more = iconButton(android.R.drawable.ic_menu_more, "Opciones") { }
         more.setOnClickListener { showMenu(more) }
@@ -283,6 +284,7 @@ class MainActivity : Activity() {
         m.menu.add(0, 4, 0, "Avisar de noticias nuevas").setCheckable(true).setChecked(Repo.notifyNews)
         m.menu.add(0, 5, 0, "Buscar novedades cada…")
         m.menu.add(0, 6, 0, "Fuentes de noticias…")
+        m.menu.add(0, 10, 0, "Marcar todas como leídas")
         m.menu.add(0, 7, 0, "Marcar todo como visto")
         m.menu.add(0, 9, 0, "Buscar actualización de la app")
         m.menu.add(0, 8, 0, "Acerca de")
@@ -319,6 +321,7 @@ class MainActivity : Activity() {
                 }
                 8 -> about()
                 9 -> checkUpdate(true)
+                10 -> markAllRead()
             }
             true
         }
@@ -423,6 +426,16 @@ class MainActivity : Activity() {
         return s.substring(0, 1).uppercase(Locale("es", "ES")) + s.substring(1)
     }
 
+
+    /** Las noticias que se ven ahora mismo (seccion, idioma y busqueda actuales). */
+    private var shown: List<Article> = emptyList()
+
+    private fun markAllRead() {
+        val n = Repo.markAllRead(shown)
+        Toast.makeText(this, if (n == 0) "No había noticias sin leer aquí" else if (n == 1) "1 noticia marcada como leída" else "$n noticias marcadas como leídas", Toast.LENGTH_SHORT).show()
+        rebuild(true)
+    }
+
     private fun rebuild(keepScroll: Boolean) {
         val all = Repo.snapshot()
         val lang = Repo.lang
@@ -447,6 +460,7 @@ class MainActivity : Activity() {
             if (cat == Cats.TODAS || (cat == Cats.NUEVAS && isNew) || a.c == cat) show.add(a)
         }
         show.sortWith(compareByDescending<Article> { it.d }.thenBy { it.k })
+        shown = show
 
         val rows = ArrayList<Any>(show.size + 8)
         var last: String? = null

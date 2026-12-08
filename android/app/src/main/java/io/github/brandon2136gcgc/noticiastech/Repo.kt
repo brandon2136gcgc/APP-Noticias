@@ -103,6 +103,17 @@ object Repo {
         prefs.edit().putStringSet("leidas", copy).apply()
     }
 
+    /** Marca como leidas todas las noticias de la lista. Devuelve cuantas no lo estaban. */
+    fun markAllRead(items: List<Article>): Int {
+        var n = 0
+        for (a in items) if (read.add(a.k)) n++
+        if (n > 0) {
+            val copy = synchronized(read) { HashSet(read) }
+            prefs.edit().putStringSet("leidas", copy).apply()
+        }
+        return n
+    }
+
     fun title(a: Article): String {
         val t = a.te
         return if (translate && !t.isNullOrEmpty()) t else a.t

@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v1.9 — 2026-12-07
+- **Marcar todas como leídas**, en la barra superior de las dos apps. Marca las noticias que se ven en ese momento (la sección, el idioma y la búsqueda actuales); en "Todas" son todas. También vacía "Nuevas".
+- Windows: botón "Marcar todas como leídas" junto a "Actualizar". Android: botón de doble visto en la barra y la misma opción en el menú.
+
 ## v1.8 — 2026-12-07
 - **Android: traducción dentro del propio teléfono** (ML Kit de Google). No depende del traductor web ni de sus límites y funciona sin conexión. La primera vez baja los idiomas (unos 60 MB, solo con wifi); mientras llegan, sigue usando el traductor web.
 - Android: el APK pesa más por el traductor y ahora es solo para teléfonos y tabletas ARM (prácticamente todos).
