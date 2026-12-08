@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.8 — 2026-12-07
+- **Android: traducción dentro del propio teléfono** (ML Kit de Google). No depende del traductor web ni de sus límites y funciona sin conexión. La primera vez baja los idiomas (unos 60 MB, solo con wifi); mientras llegan, sigue usando el traductor web.
+- Android: el APK pesa más por el traductor y ahora es solo para teléfonos y tabletas ARM (prácticamente todos).
+- Windows: sin cambios de funcionamiento (misma versión para mantener el número igual en las dos apps).
+
 ## v1.7 — 2026-12-07
 - **Traducción: se arregla la causa de que las noticias siguieran en inglés.** El traductor gratuito de Google limita por red a quien le pide demasiado, y las dos apps le pedían título y resumen de todo a la vez y reintentaban cada minuto, con lo que el bloqueo no se levantaba nunca.
 - Ahora se traducen primero solo los títulos (unas 8 veces menos texto) y los resúmenes después, despacio.

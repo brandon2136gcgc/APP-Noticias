@@ -254,6 +254,7 @@ object Repo {
     /** Motivo por el que quedan noticias sin traducir, si se conoce. */
     fun trNote(): String? {
         val until = trBlockedUntil
+        if (LocalTr.isDownloading) return "bajando el traductor del teléfono, necesita wifi"
         if (System.currentTimeMillis() < until) return blockMsg(until)
         return trError
     }
@@ -276,7 +277,7 @@ object Repo {
     fun ensureTranslating() {
         if (!translate || translating.get() || refreshing.get()) return
         val now = System.currentTimeMillis()
-        if (now < trBlockedUntil || now - lastTrFail < 120000L) return
+        if (now - lastTrFail < 120000L) return   // el bloqueo de Google solo frena al traductor web: lo decide translateBlocking
         if (pendingTranslation() == 0 && pendingSummaries() == 0) return
         Thread { translateBlocking(600000L) }.start()
     }
@@ -333,21 +334,55 @@ object Repo {
             Thread.sleep(pauseMs)
         }
         return true
+
+    /** Traduce con el traductor del telefono, una a una. Lanza una excepcion si el traductor falla. */
+    private fun runLocal(limit: Long) {
+        var n = 0
+        val titles = snapshot().filter { it.lg == "en" && it.te.isNullOrEmpty() }.sortedByDescending { it.d }
+        for (a in titles) {
+            if (!translate || System.currentTimeMillis() > limit) return
+            setTitle(a, LocalTr.translate(a.t.replace('\n', ' ')))
+            if (++n % 8 == 0) ping(false)
+            if (n % 300 == 0) save()
+        }
+        ping(true)
+        val sums = snapshot().filter { it.lg == "en" && !it.te.isNullOrEmpty() && it.se == null && it.s.isNotEmpty() }
+            .sortedByDescending { it.d }
+        for (a in sums) {
+            if (!translate || System.currentTimeMillis() > limit) return
+            setSummary(a, LocalTr.translate(a.s.replace('\n', ' ')))
+            if (++n % 8 == 0) ping(false)
+            if (n % 300 == 0) save()
+        }
     }
 
-    /** Traduce lo pendiente, primero lo mas reciente, durante maxMs como mucho. */
+    /** Traduce lo pendiente, primero lo mas reciente, durante maxMs como mucho.
+     *  Usa el traductor del telefono si ya tiene sus modelos; si no, el traductor web (salvo que Google lo este limitando). */
     fun translateBlocking(maxMs: Long) {
         if (!translate) return
-        if (System.currentTimeMillis() < trBlockedUntil) return
         if (!translating.compareAndSet(false, true)) return
         try {
-            trError = null
             val limit = System.currentTimeMillis() + maxMs
-            val titles = snapshot().filter { it.lg == "en" && it.te.isNullOrEmpty() }.sortedByDescending { it.d }
-            if (runBatches(titles, 30, 1500L, limit, { it.t }, { a, r -> setTitle(a, r) })) {
-                val sums = snapshot().filter { it.lg == "en" && !it.te.isNullOrEmpty() && it.se == null && it.s.isNotEmpty() }
-                    .sortedByDescending { it.d }
-                runBatches(sums, 12, 4000L, limit, { it.s }, { a, r -> setSummary(a, r) })
+            var local = false
+            try {
+                if (LocalTr.ready()) {
+                    local = true
+                    trError = null
+                    runLocal(limit)
+                }
+            } catch (e: Throwable) {
+                // el traductor del telefono fallo: esta vez se usa el web
+                local = false
+                LocalTr.reset()
+            }
+            if (!local && System.currentTimeMillis() >= trBlockedUntil) {
+                trError = null
+                val titles = snapshot().filter { it.lg == "en" && it.te.isNullOrEmpty() }.sortedByDescending { it.d }
+                if (runBatches(titles, 30, 1500L, limit, { it.t }, { a, r -> setTitle(a, r) })) {
+                    val sums = snapshot().filter { it.lg == "en" && !it.te.isNullOrEmpty() && it.se == null && it.s.isNotEmpty() }
+                        .sortedByDescending { it.d }
+                    runBatches(sums, 12, 4000L, limit, { it.s }, { a, r -> setSummary(a, r) })
+                }
             }
         } catch (e: Exception) {
             trError = Net.explain(e)

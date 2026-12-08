@@ -367,7 +367,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this).setTitle("Noticias Tech $v")
             .setMessage(
                 "Reúne los titulares de ${Repo.sources.size} fuentes de tecnología (RSS públicos) y los juegos gratis de Epic Games, Steam y otras tiendas.\n\n" +
-                    "Al tocar una noticia se abre en el navegador, en el sitio original. Las noticias en inglés se traducen con el traductor web de Google.\n\n" +
+                    "Al tocar una noticia se abre en el navegador, en el sitio original. Las noticias en inglés se traducen en el propio teléfono (la primera vez baja los idiomas con wifi); mientras tanto, con el traductor web de Google.\n\n" +
                     "Es la misma app que la versión de Windows; cada una consulta las fuentes por su cuenta.\n\nSe actualiza sola: busca versiones nuevas al abrirla y en segundo plano."
             )
             .setPositiveButton("Cerrar", null).show()
