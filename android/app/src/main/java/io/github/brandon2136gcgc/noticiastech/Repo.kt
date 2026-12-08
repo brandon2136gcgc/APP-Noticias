@@ -334,6 +334,7 @@ object Repo {
             Thread.sleep(pauseMs)
         }
         return true
+    }
 
     /** Traduce con el traductor del telefono, una a una. Lanza una excepcion si el traductor falla. */
     private fun runLocal(limit: Long) {
