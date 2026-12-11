@@ -19,9 +19,9 @@ El historial de cambios está en [CAMBIOS.md](CAMBIOS.md). Cada versión publica
 | `Instalador.cs` | Código del instalador de Windows (lleva dentro `NoticiasTech.exe`) |
 | `Compilar.ps1` | Compila `NoticiasTech.exe` y `Instalador-NoticiasTech-vX.Y.exe` con el `csc` que trae Windows |
 | `Publicar.ps1` | Compila, guarda exe e instalador en `versiones/windows`, pone la misma versión en Android, etiqueta y sube a GitHub |
-| `versiones/windows` | Ejecutables publicados y `ultima-version.txt` (versión, archivo y SHA-256) |
+| `versiones/windows` | Ejecutable e instalador de la última versión (cada versión reemplaza a la anterior) y `ultima-version.txt` (versión, archivo y SHA-256) |
 | `android/` | Proyecto de la app Android (Kotlin). Se compila en GitHub Actions, no en el PC |
-| `versiones/android` | APK publicados y `ultima-version.txt` |
+| `versiones/android` | APK de la última versión (reemplaza al anterior) y `ultima-version.txt` |
 
 ## Publicar una versión
 

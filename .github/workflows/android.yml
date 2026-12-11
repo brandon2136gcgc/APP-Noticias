@@ -63,6 +63,8 @@ jobs:
         run: |
           VER=$(grep -oP "versionName\s+'\K[^']+" android/app/build.gradle)
           mkdir -p versiones/android
+          # Solo se guarda la ultima version: el APK nuevo reemplaza al anterior
+          rm -f versiones/android/NoticiasTech-v*.apk
           APK="versiones/android/NoticiasTech-v$VER.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$APK"
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)

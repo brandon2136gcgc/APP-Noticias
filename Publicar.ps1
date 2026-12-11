@@ -25,6 +25,8 @@ if ($LASTEXITCODE -ne 0) { throw 'No se pudo compilar' }
 # ---- Windows: exe portable + instalador, con la version en el nombre
 $dest = Join-Path $aqui 'versiones\windows'
 New-Item -ItemType Directory -Force $dest | Out-Null
+# Solo se guarda la ultima version: la nueva reemplaza a la anterior (las viejas siguen en el historial de git)
+Get-ChildItem $dest -Filter '*NoticiasTech-v*.exe' | Remove-Item -Force
 $exe = Join-Path $dest "NoticiasTech-$tag.exe"
 $inst = Join-Path $dest "Instalador-NoticiasTech-$tag.exe"
 Copy-Item (Join-Path $aqui 'NoticiasTech.exe') $exe -Force
