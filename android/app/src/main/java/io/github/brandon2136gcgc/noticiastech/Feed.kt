@@ -20,12 +20,19 @@ object Feed {
     private val reCtl = Regex("[\\x00-\\x08\\x0B\\x0C\\x0E-\\x1F]")
     private val reEnc = Regex("^\\s*<\\?xml[^>]*encoding\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
 
-    fun fetch(src: Source): List<Article> {
-        val data = Net.get(
-            src.url, 8 * 1024 * 1024, 20000,
-            "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5"
+    /** Devuelve las noticias de la fuente, o null si el servidor dice que no cambio desde la ultima consulta. */
+    fun fetch(src: Source): List<Article>? {
+        val marks = Repo.feedMarks(src.url)
+        val r = Net.getIfChanged(
+            src.url, 8 * 1024 * 1024, 12000,
+            "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8, */*;q=0.5",
+            marks.first, marks.second
         )
-        return if (src.kind == "epic") Epic.parse(data, src) else parse(data, src)
+        val data = r.data ?: return null
+        val items = if (src.kind == "epic") Epic.parse(data, src) else parse(data, src)
+        // Solo se recuerdan las marcas si la respuesta se pudo leer: asi un fallo se reintenta entero
+        Repo.setFeedMarks(src.url, r.etag, r.lastMod)
+        return items
     }
 
     private fun newParser(): XmlPullParser {

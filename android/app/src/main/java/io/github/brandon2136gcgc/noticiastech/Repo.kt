@@ -167,14 +167,34 @@ object Repo {
         }
     }
 
+    // --- marcas de cada fuente (ETag / Last-Modified) para no volver a bajar lo que no cambio
+    private val marks: SharedPreferences by lazy { app.getSharedPreferences("marcas-fuentes", Context.MODE_PRIVATE) }
+
+    fun feedMarks(url: String): Pair<String?, String?> = Pair(marks.getString("e:$url", null), marks.getString("m:$url", null))
+
+    fun setFeedMarks(url: String, etag: String?, lastMod: String?) {
+        val e = marks.edit()
+        if (etag.isNullOrEmpty()) e.remove("e:$url") else e.putString("e:$url", etag)
+        if (lastMod.isNullOrEmpty()) e.remove("m:$url") else e.putString("m:$url", lastMod)
+        e.apply()
+    }
+
+    /** Las marcas solo valen para esta version de la app y mientras haya noticias guardadas. */
+    private fun checkMarks() {
+        val ver = Updater.current(app)
+        val empty = synchronized(lock) { map.isEmpty() }
+        if (empty || marks.getString("version", "") != ver) marks.edit().clear().putString("version", ver).apply()
+    }
+
     /** Consulta todas las fuentes activas. Devuelve las noticias nuevas, o null si ya habia una consulta en marcha. */
     fun refreshBlocking(progress: ((Int, Int) -> Unit)?): List<Article>? {
         if (!refreshing.compareAndSet(false, true)) return null
         try {
+            checkMarks()
             val act = sources.filter { it.enabled }
             val fresh = Collections.synchronizedList(ArrayList<Article>())
             if (act.isEmpty()) return ArrayList()
-            val pool = Executors.newFixedThreadPool(10)
+            val pool = Executors.newFixedThreadPool(16)
             val done = AtomicInteger(0)
             val ok = AtomicInteger(0)
             val latch = CountDownLatch(act.size)
@@ -182,6 +202,11 @@ object Repo {
                 pool.execute {
                     try {
                         val items = Feed.fetch(s)
+                        if (items == null) {
+                            s.status = "Sin cambios desde la última consulta"
+                            ok.incrementAndGet()
+                            return@execute
+                        }
                         s.count = items.size
                         s.status = if (items.isNotEmpty()) "Correcto" else "Sin noticias recientes"
                         ok.incrementAndGet()
@@ -192,11 +217,12 @@ object Repo {
                     } finally {
                         progress?.invoke(done.incrementAndGet(), act.size)
                         ping(false)
+                        ensureTranslating()   // traducir lo que va llegando, sin esperar a las fuentes lentas
                         latch.countDown()
                     }
                 }
             }
-            latch.await(150, TimeUnit.SECONDS)
+            latch.await(75, TimeUnit.SECONDS)
             pool.shutdownNow()
             prune()
             okSources = ok.get()
@@ -286,7 +312,7 @@ object Repo {
     /** Arranca la traduccion en segundo plano si queda algo pendiente y no hay ya una en marcha.
      *  Tras un fallo espera dos minutos; tras un bloqueo de Google, lo que diga trBlockedUntil. */
     fun ensureTranslating() {
-        if (!translate || translating.get() || refreshing.get()) return
+        if (!translate || translating.get()) return
         val now = System.currentTimeMillis()
         if (now - lastTrFail < 120000L) return   // el bloqueo de Google solo frena al traductor web: lo decide translateBlocking
         if (pendingTranslation() == 0 && pendingSummaries() == 0) return
@@ -443,7 +469,7 @@ object Repo {
         }
     }
 
-    private fun save() {
+    @Synchronized private fun save() {
         try {
             val arr = JSONArray()
             for (a in snapshot()) {

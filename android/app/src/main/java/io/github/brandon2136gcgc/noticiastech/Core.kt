@@ -237,19 +237,29 @@ object Net {
     fun isHttp(u: String?): Boolean =
         u != null && (u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true))
 
-    fun get(url: String, maxBytes: Int, timeoutMs: Int, accept: String): ByteArray {
+    /** Respuesta de una descarga condicional: data == null significa "sin cambios desde la ultima vez" (HTTP 304). */
+    class Resp(val data: ByteArray?, val etag: String?, val lastMod: String?)
+
+    fun get(url: String, maxBytes: Int, timeoutMs: Int, accept: String): ByteArray =
+        getIfChanged(url, maxBytes, timeoutMs, accept, null, null).data ?: throw HttpError(304)
+
+    /** Descarga solo si el servidor dice que cambio respecto a las marcas etag / lastMod de la vez anterior. */
+    fun getIfChanged(url: String, maxBytes: Int, timeoutMs: Int, accept: String, etag: String?, lastMod: String?): Resp {
         var cur = url
         for (hop in 0..5) {
             if (!isHttp(cur)) throw IOException("Dirección no válida")
             val c = URL(cur).openConnection() as HttpURLConnection
             try {
-                c.connectTimeout = timeoutMs
+                c.connectTimeout = minOf(timeoutMs, 10000)
                 c.readTimeout = timeoutMs
                 c.instanceFollowRedirects = true
                 c.setRequestProperty("User-Agent", UA)
                 c.setRequestProperty("Accept", accept)
                 c.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+                if (!etag.isNullOrEmpty()) c.setRequestProperty("If-None-Match", etag)
+                if (!lastMod.isNullOrEmpty()) c.setRequestProperty("If-Modified-Since", lastMod)
                 val code = c.responseCode
+                if (code == 304) return Resp(null, etag, lastMod)
                 if (code in 300..399) {
                     val loc = c.getHeaderField("Location") ?: throw HttpError(code)
                     cur = URL(URL(cur), loc).toString()
@@ -265,7 +275,7 @@ object Net {
                         out.write(buf, 0, n)
                         if (out.size() > maxBytes) throw IOException("Respuesta demasiado grande")
                     }
-                    return out.toByteArray()
+                    return Resp(out.toByteArray(), c.getHeaderField("ETag"), c.getHeaderField("Last-Modified"))
                 }
             } finally {
                 c.disconnect()

@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.10 — 2026-12-10
+- **Android: refrescar es más rápido.** La app ya no vuelve a bajar las fuentes que no han cambiado desde la última consulta (les pregunta primero), consulta más fuentes a la vez y espera menos a las que no responden.
+- **Android: la traducción ya no espera a que termine la carga.** Las noticias se van traduciendo a medida que llegan.
+- Windows: sin cambios de funcionamiento (allí una consulta completa tarda unos 8 segundos).
+
 ## v1.9 — 2026-12-07
 - **Marcar todas como leídas**, en la barra superior de las dos apps. Marca las noticias que se ven en ese momento (la sección, el idioma y la búsqueda actuales); en "Todas" son todas. También vacía "Nuevas".
 - Windows: botón "Marcar todas como leídas" junto a "Actualizar". Android: botón de doble visto en la barra y la misma opción en el menú.
