@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.10")]
+[assembly: AssemblyFileVersion("1.11")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech

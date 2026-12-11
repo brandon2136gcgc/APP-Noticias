@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.11 — 2026-12-10
+- **Android: el refresco ya no se queda esperando en las últimas fuentes.** Cuando solo quedan unas pocas por responder les da 6 segundos más y termina; si responden después, sus noticias entran igual.
+- Android: GSMArena fallaba siempre y tardaba 25 segundos, porque al ver un navegador móvil redirigía su RSS en bucle. La app ya no se identifica como navegador móvil y corta cualquier redirección en bucle al instante.
+- Windows: sin cambios de funcionamiento.
+
 ## v1.10 — 2026-12-10
 - **Android: refrescar es más rápido.** La app ya no vuelve a bajar las fuentes que no han cambiado desde la última consulta (les pregunta primero), consulta más fuentes a la vez y espera menos a las que no responden.
 - **Android: la traducción ya no espera a que termine la carga.** Las noticias se van traduciendo a medida que llegan.

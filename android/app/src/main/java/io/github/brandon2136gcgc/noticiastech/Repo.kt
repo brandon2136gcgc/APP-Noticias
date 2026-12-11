@@ -222,8 +222,19 @@ object Repo {
                     }
                 }
             }
-            latch.await(75, TimeUnit.SECONDS)
-            pool.shutdownNow()
+            // No se espera a las rezagadas: cuando solo quedan unas pocas fuentes se les dan 6 s mas
+            // (45 s en total como mucho). Si responden despues, sus noticias entran igual.
+            val t0 = System.currentTimeMillis()
+            var tail = 0L
+            while (!latch.await(400, TimeUnit.MILLISECONDS)) {
+                val now = System.currentTimeMillis()
+                if (act.size - done.get() <= maxOf(3, act.size / 12)) {
+                    if (tail == 0L) tail = now
+                    if (now - tail > 6000L) break
+                }
+                if (now - t0 > 45000L) break
+            }
+            pool.shutdown()   // sin interrumpir: las rezagadas terminan solas
             prune()
             okSources = ok.get()
             if (ok.get() > 0) {

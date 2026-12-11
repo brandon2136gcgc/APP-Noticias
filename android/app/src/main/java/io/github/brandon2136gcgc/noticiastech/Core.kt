@@ -232,7 +232,8 @@ object Classifier {
 class HttpError(val code: Int) : IOException("Error HTTP $code")
 
 object Net {
-    const val UA = "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36 NoticiasTech/1.3"
+    // Sin "Mobile": con identificador de navegador movil algunas fuentes (GSMArena) redirigen el RSS a su web movil en bucle
+    const val UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 NoticiasTech/1.11"
 
     fun isHttp(u: String?): Boolean =
         u != null && (u.startsWith("http://", ignoreCase = true) || u.startsWith("https://", ignoreCase = true))
@@ -246,11 +247,13 @@ object Net {
     /** Descarga solo si el servidor dice que cambio respecto a las marcas etag / lastMod de la vez anterior. */
     fun getIfChanged(url: String, maxBytes: Int, timeoutMs: Int, accept: String, etag: String?, lastMod: String?): Resp {
         var cur = url
+        val seen = HashSet<String>()
         for (hop in 0..5) {
             if (!isHttp(cur)) throw IOException("Dirección no válida")
+            if (!seen.add(cur)) throw IOException("La fuente redirige en bucle")
             val c = URL(cur).openConnection() as HttpURLConnection
             try {
-                c.connectTimeout = minOf(timeoutMs, 10000)
+                c.connectTimeout = minOf(timeoutMs, 8000)
                 c.readTimeout = timeoutMs
                 c.instanceFollowRedirects = true
                 c.setRequestProperty("User-Agent", UA)
