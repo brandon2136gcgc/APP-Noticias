@@ -20,10 +20,11 @@ object Cats {
     const val JUEGOS = "Videojuegos"
     const val GRATIS = "Juegos gratis"
     const val SEG = "Seguridad"
+    const val OFICIAL = "Oficial"
     const val GEN = "General"
     const val TODAS = "Todas"
     const val NUEVAS = "Nuevas"
-    val ALL: List<String> = listOf(IA, CEL, HW, SW, JUEGOS, GRATIS, SEG, GEN)
+    val ALL: List<String> = listOf(GRATIS, JUEGOS, CEL, IA, HW, SW, SEG, OFICIAL, GEN)   // orden en que se muestran las secciones
 
     fun color(c: String): Int = when (c) {
         IA -> 0xFFB48CFF.toInt()
@@ -33,6 +34,7 @@ object Cats {
         JUEGOS -> 0xFFFF6FA5.toInt()
         GRATIS -> 0xFF8CE04A.toInt()
         SEG -> 0xFFFF6B6B.toInt()
+        OFICIAL -> 0xFF5FD8E8.toInt()
         NUEVAS -> 0xFFFFD43B.toInt()
         TODAS -> 0xFFE9EDF2.toInt()
         else -> 0xFF9AA7B8.toInt()
@@ -213,6 +215,7 @@ object Classifier {
     fun classify(title: String, summary: String, srcCat: String): String {
         val t = Txt.norm(title)
         val s = Txt.norm(summary)
+        if (srcCat == Cats.OFICIAL) return Cats.OFICIAL   // comunicados del propio fabricante
         if (srcCat == Cats.GRATIS || rxGratis.containsMatchIn(t)) return Cats.GRATIS
         var best = srcCat
         var bestScore = if (srcCat == Cats.GEN) 2 else 4

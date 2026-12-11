@@ -1,5 +1,12 @@
 # Historial de versiones
 
+## v1.12 — 2026-12-10
+- **Nueva sección "Oficial"** con los canales propios de los fabricantes: Samsung (Colombia, Latinoamérica, global y Mobile Press), Apple (Newsroom en español e inglés, y sus actualizaciones de software), Huawei, Google (blog oficial y de Latinoamérica, Android Developers, versiones de Chrome), Windows (blog oficial e Insider), Lenovo y Motorola, Nokia, NVIDIA, AMD, ASUS, Meta, Ubuntu, Raspberry Pi y NASA.
+- Más medios conocidos: BBC (Mundo y Technology), The New York Times, CNBC, Forbes, Mashable, MakeUseOf, Electrek, y espacio (SpaceX y Starlink vía Teslarati, Space.com, SpaceNews, Ars Technica).
+- Se quitan las fuentes que no aportaban: Una al Día, WeLiveSecurity, AI News y VentureBeat (sin noticias o con error), Krebs on Security, Islabit y Liliputing (1 o 2 noticias por semana) y Genbeta (IA) (repetía lo de Genbeta). Total: 132 fuentes.
+- Nuevo orden de secciones: Nuevas, Todas, Juegos gratis, Videojuegos, Celulares, IA y luego el resto.
+- Sin feed oficial utilizable (no se pudieron añadir): Xiaomi, Motorola (propio), Sony, LG, XPG/ADATA, SpaceX y Starlink.
+
 ## v1.11 — 2026-12-10
 - **Android: el refresco ya no se queda esperando en las últimas fuentes.** Cuando solo quedan unas pocas por responder les da 6 segundos más y termina; si responden después, sus noticias entran igual.
 - Android: GSMArena fallaba siempre y tardaba 25 segundos, porque al ver un navegador móvil redirigía su RSS en bucle. La app ya no se identifica como navegador móvil y corta cualquier redirección en bucle al instante.

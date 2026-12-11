@@ -202,7 +202,7 @@ class MainActivity : Activity() {
         chipRow = LinearLayout(this)
         chipRow.orientation = LinearLayout.HORIZONTAL
         chipRow.setPadding(dp(10), dp(4), dp(10), dp(8))
-        for (name in listOf(Cats.TODAS, Cats.NUEVAS) + Cats.ALL) {
+        for (name in listOf(Cats.NUEVAS, Cats.TODAS) + Cats.ALL) {
             val chip = label(name, 13.5f, Col.DIM)
             chip.setPadding(dp(13), dp(7), dp(13), dp(7))
             chip.setOnClickListener {
