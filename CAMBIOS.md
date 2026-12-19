@@ -1,5 +1,13 @@
 # Historial de versiones
 
+## v1.15 — 2026-12-19
+- **Windows: los resúmenes en inglés por fin entran en la cola de traducción con prioridad.** Antes se traducían todos los títulos y después los resúmenes; como Google corta el traductor (HTTP 429) antes de terminar los títulos, no se había traducido ni un solo resumen. Ahora las noticias de las últimas 24 horas se traducen completas (título y resumen juntos), después los títulos antiguos y al final los resúmenes antiguos.
+- El traductor gasta menos peticiones: si Google devuelve las líneas mal partidas se repite con medio lote en vez de ir noticia por noticia.
+- La barra de estado dice cuántos títulos y cuántos resúmenes faltan (antes solo contaba títulos).
+- Nuevo registro `traductor.log` en la carpeta de datos (cuántas peticiones aguantó Google y con qué código cortó) y diagnóstico `NoticiasTech.exe /probar-traductor informe.txt`.
+- Sigue dependiendo del traductor web de Google: mientras Google tenga limitada la red, lo nuevo llega en inglés hasta que levante el límite.
+- Android: sin cambios de funcionamiento (traduce en el propio teléfono); solo sube de versión para coincidir.
+
 ## v1.14 — 2026-12-19
 - **Al abrir, la app empieza en "Nuevas"** (antes en "Todas"). Solo la primera vez tras instalar empieza en "Todas", porque aún no hay nada nuevo que mostrar.
 - **Menos noticias con el recuadro gris.** Eran dos causas: fuentes cuyo RSS no trae imagen (un 14 % de las noticias) e imágenes en formato WebP que la app de Windows no sabía leer (otro 10 %).

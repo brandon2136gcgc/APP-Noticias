@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.14")]
+[assembly: AssemblyFileVersion("1.15")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -82,7 +82,9 @@ namespace NoticiasTech
         {
             get
             {
-                string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoticiasTech");
+                // NOTICIASTECH_DATOS: carpeta de datos aparte, para probar sin tocar los datos reales
+                string d = Environment.GetEnvironmentVariable("NOTICIASTECH_DATOS");
+                if (string.IsNullOrEmpty(d)) d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "NoticiasTech");
                 if (!Directory.Exists(d)) Directory.CreateDirectory(d);
                 return d;
             }
@@ -991,6 +993,22 @@ namespace NoticiasTech
         public static bool TitlePending(Article a) { return a.Lg == "en" && string.IsNullOrEmpty(a.TE); }
         public static bool SummaryPending(Article a) { return a.Lg == "en" && !string.IsNullOrEmpty(a.TE) && a.SE == null && !string.IsNullOrEmpty(a.S); }
 
+        /// <summary>Lo que queda por traducir, en palabras ("12 títulos y 340 resúmenes"); "" si no queda nada.</summary>
+        public static string Left(Store store)
+        {
+            int t = 0, s = 0;
+            foreach (Article a in store.Snapshot())
+            {
+                if (a.Lg != "en") continue;
+                if (string.IsNullOrEmpty(a.TE)) t++;
+                if (a.SE == null && !string.IsNullOrEmpty(a.S)) s++;
+            }
+            if (t == 0 && s == 0) return "";
+            if (s == 0) return t + (t == 1 ? " título" : " títulos");
+            if (t == 0) return s + (s == 1 ? " resumen" : " resúmenes");
+            return t + (t == 1 ? " título y " : " títulos y ") + s + (s == 1 ? " resumen" : " resúmenes");
+        }
+
         // Google limita por red a quien le pide demasiado: cuando responde con un bloqueo
         // se le deja en paz 5, 10, 20, 40 min y como mucho 1 h entre intentos (el boton Traducir reintenta ya).
         public static long BlockedUntil;   // ticks UTC; 0 = libre
@@ -1030,43 +1048,97 @@ namespace NoticiasTech
             t.Start();
         }
 
-        // Primero solo los titulos (poco texto y es lo que se lee); los resumenes despues y despacio.
+        class Job { public Article A; public bool Sum; }
+
+        /// <summary>Una pasada completa en el hilo que llama (solo para el diagnostico).</summary>
+        public static void RunNow(Store store, Action progress) { Run(store, progress); }
+
+        // Orden: lo que el usuario tiene a la vista primero. De las noticias de las ultimas 24 h se traduce
+        // titulo y resumen juntos; despues los titulos antiguos y al final los resumenes antiguos.
+        // (Antes iban todos los titulos y luego los resumenes: si Google cortaba, los resumenes no llegaban nunca.)
         static void Run(Store store, Action progress)
         {
             LastError = null;
-            List<Article> titles = store.Snapshot().Where(TitlePending).OrderByDescending(a => a.D).ToList();
-            if (!Batches(titles, 30, 1500, progress, a => a.T, SetTitle)) return;
-            List<Article> sums = store.Snapshot().Where(SummaryPending).OrderByDescending(a => a.D).ToList();
-            Batches(sums, 12, 4000, progress, a => a.S, SetSummary);
+            List<Article> all = store.Snapshot().Where(a => a.Lg == "en").OrderByDescending(a => a.D).ToList();
+            long recent = DateTime.UtcNow.AddHours(-24).Ticks;
+            List<Job> jobs = new List<Job>();
+            foreach (Article a in all.Where(x => x.D >= recent))
+            {
+                if (string.IsNullOrEmpty(a.TE)) jobs.Add(new Job { A = a });
+                if (a.SE == null && !string.IsNullOrEmpty(a.S)) jobs.Add(new Job { A = a, Sum = true });
+            }
+            foreach (Article a in all.Where(x => x.D < recent))
+                if (string.IsNullOrEmpty(a.TE)) jobs.Add(new Job { A = a });
+            foreach (Article a in all.Where(x => x.D < recent))
+                if (a.SE == null && !string.IsNullOrEmpty(a.S)) jobs.Add(new Job { A = a, Sum = true });
+
+            int reqs = 0, chars = 0, done = 0;
+            string end = "completo";
+            try { end = Batches(jobs, progress, ref reqs, ref chars, ref done); }
+            catch (Exception ex) { end = "error: " + Net.Explain(ex); LastError = Net.Explain(ex); }
+            if (jobs.Count > 0) Log(string.Format("pendientes={0} traducidas={1} peticiones={2} caracteres={3} fin={4}", jobs.Count, done, reqs, chars, end));
         }
 
-        /// <summary>Traduce por lotes una linea por noticia. Devuelve false si hubo que parar por un fallo o un bloqueo.</summary>
-        static bool Batches(List<Article> pend, int maxItems, int pauseMs, Action progress, Func<Article, string> text, Action<Article, string> set)
+        // Registro para poder diagnosticar los cortes de Google con datos (cuantas peticiones aguanta y con que codigo corta)
+        static void Log(string line)
         {
-            int i = 0, fails = 0;
-            while (i < pend.Count && On)
+            try
             {
-                List<Article> batch = new List<Article>();
+                string f = Path.Combine(Paths.Dir, "traductor.log");
+                if (File.Exists(f) && new FileInfo(f).Length > 64 * 1024) File.Delete(f);
+                File.AppendAllText(f, DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + line + "\r\n", new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        static int HttpCode(Exception ex)
+        {
+            WebException we = ex as WebException;
+            HttpWebResponse r = we == null ? null : we.Response as HttpWebResponse;
+            return r == null ? 0 : (int)r.StatusCode;
+        }
+
+        /// <summary>Traduce por lotes, una linea por texto. Devuelve como termino: "completo", "bloqueo HTTP n", "error: ..." o "apagado".</summary>
+        static string Batches(List<Job> pend, Action progress, ref int reqs, ref int total, ref int done)
+        {
+            const int MaxItems = 30, MaxChars = 3600, PauseMs = 2500;
+            int i = 0, fails = 0, cap = MaxItems;
+            while (i < pend.Count)
+            {
+                if (!On) return "apagado";
+                List<Job> batch = new List<Job>();
                 List<string> lines = new List<string>();
                 int chars = 0, start = i;
-                while (i < pend.Count && batch.Count < maxItems)
+                while (i < pend.Count && batch.Count < cap)
                 {
-                    string line = text(pend[i]).Replace('\n', ' ').Replace('\r', ' ');
-                    if (batch.Count > 0 && chars + line.Length + 1 > 3600) break;
-                    batch.Add(pend[i]); lines.Add(line);
+                    Job j = pend[i];
+                    // otro lote (o una pasada anterior) pudo dejarlo ya hecho
+                    if (j.Sum ? j.A.SE != null : !string.IsNullOrEmpty(j.A.TE)) { i++; continue; }
+                    string line = (j.Sum ? j.A.S : j.A.T).Replace('\n', ' ').Replace('\r', ' ');
+                    if (batch.Count > 0 && chars + line.Length + 1 > MaxChars) break;
+                    batch.Add(j); lines.Add(line);
                     chars += line.Length + 1; i++;
                 }
+                if (batch.Count == 0) continue;
                 try
                 {
+                    reqs++; total += chars;
                     string[] res = Call(lines);
-                    if (res.Length == lines.Count)
-                        for (int k = 0; k < batch.Count; k++) set(batch[k], res[k]);
-                    else
-                        for (int k = 0; k < batch.Count; k++)   // el servicio unio o partio lineas: una por una, despacio
-                        {
-                            set(batch[k], One(lines[k]));
-                            Thread.Sleep(500);
-                        }
+                    if (res.Length != lines.Count && lines.Count > 1)
+                    {
+                        // el servicio unio o partio lineas: se repite con la mitad (antes iba una a una y gastaba 30 peticiones)
+                        cap = Math.Max(1, lines.Count / 2);
+                        i = start;
+                        Thread.Sleep(PauseMs);
+                        continue;
+                    }
+                    if (res.Length != lines.Count) res = new string[] { string.Join(" ", res) };
+                    for (int k = 0; k < batch.Count; k++)
+                    {
+                        if (batch[k].Sum) SetSummary(batch[k].A, res[k]); else SetTitle(batch[k].A, res[k]);
+                        done++;
+                    }
+                    cap = MaxItems;
                     fails = 0;
                     WaitMin = 0; BlockedUntil = 0;
                 }
@@ -1077,19 +1149,19 @@ namespace NoticiasTech
                         WaitMin = Math.Min(Math.Max(WaitMin * 2, 5), 60);
                         BlockedUntil = DateTime.UtcNow.AddMinutes(WaitMin).Ticks;
                         LastError = BlockMsg();
-                        return false;
+                        return "bloqueo HTTP " + HttpCode(ex) + " (espera " + WaitMin + " min)";
                     }
                     LastError = Net.Explain(ex);
                     fails++;
-                    if (fails >= 3) return false;
+                    if (fails >= 3) return "error: " + LastError;
                     Thread.Sleep(4000 * fails);
                     i = start;
                     continue;
                 }
                 try { progress(); } catch { }
-                Thread.Sleep(pauseMs);
+                Thread.Sleep(PauseMs);
             }
-            return true;
+            return "completo";
         }
     }
 
@@ -2113,7 +2185,7 @@ namespace NoticiasTech
                 else
                 {
                     // Si el traductor fallo o quedo a medias, reintentar cada minuto sin esperar a la proxima actualizacion
-                    if (!refreshing && cfg.Translate && !Tr.Blocked && (DateTime.UtcNow - lastTrEnd).TotalMinutes >= 2 && store.Snapshot().Any(a => Tr.TitlePending(a) || Tr.SummaryPending(a))) StartTranslate();
+                    if (!refreshing && cfg.Translate && !Tr.Blocked && (DateTime.UtcNow - lastTrEnd).TotalMinutes >= 2 && Tr.Left(store) != "") StartTranslate();
                     if (Updater.ReadyVer != null && !Visible) { ApplyUpdate(true); return; }
                     if ((DateTime.UtcNow - lastUpdCheck).TotalHours >= 3) StartUpdateCheck(false);
                     UpdateStatus(null);
@@ -2204,9 +2276,9 @@ namespace NoticiasTech
             if (!cfg.Translate) { cfg.Translate = true; Tr.On = true; Store.SaveCfg(cfg); Rebuild(true); }
             Tr.BlockedUntil = 0; Tr.WaitMin = 0;
             lastTrEnd = DateTime.MinValue;
-            int pend = store.Snapshot().Count(a => Tr.TitlePending(a) || Tr.SummaryPending(a));
+            int pend = Tr.Left(store) == "" ? 0 : 1;
             if (pend == 0) { trNote = "todas las noticias ya están traducidas"; UpdateStatus(null); return; }
-            trNote = "traduciendo, faltan " + store.Snapshot().Count(Tr.TitlePending);
+            trNote = "traduciendo, faltan " + Tr.Left(store);
             UpdateStatus(null);
             StartTranslate();
         }
@@ -2214,25 +2286,25 @@ namespace NoticiasTech
         void StartTranslate()
         {
             if (!cfg.Translate) { trNote = ""; UpdateStatus(null); return; }
-            if (Tr.Blocked) { int pend = store.Snapshot().Count(Tr.TitlePending); trNote = pend == 0 ? "" : pend + " sin traducir (" + Tr.Note + ")"; UpdateStatus(null); return; }
+            if (Tr.Blocked) { string pend = Tr.Left(store); trNote = pend == "" ? "" : "sin traducir: " + pend + " (" + Tr.Note + ")"; UpdateStatus(null); return; }
             DateTime last = DateTime.MinValue;
             Tr.Start(store,
                 delegate
                 {
                     if ((DateTime.UtcNow - last).TotalMilliseconds < 1200) return;
                     last = DateTime.UtcNow;
-                    int left = store.Snapshot().Count(Tr.TitlePending);
+                    string left = Tr.Left(store);
                     Ui(delegate { trNote = "traduciendo, faltan " + left; UpdateStatus(null); if (Visible) list.Invalidate(); });
                 },
                 delegate
                 {
                     store.Save();
-                    int left = store.Snapshot().Count(Tr.TitlePending);
+                    string left = Tr.Left(store);
                     Ui(delegate
                     {
                         lastTrEnd = DateTime.UtcNow;
                         if (cfg.TrBlockedUntil != Tr.BlockedUntil || cfg.TrWaitMin != Tr.WaitMin) { cfg.TrBlockedUntil = Tr.BlockedUntil; cfg.TrWaitMin = Tr.WaitMin; Store.SaveCfg(cfg); }
-                        trNote = left == 0 ? "" : left + " sin traducir (" + (Tr.Note ?? "traductor no disponible") + ")";
+                        trNote = left == "" ? "" : "sin traducir: " + left + " (" + (Tr.Note ?? "traductor no disponible") + ")";
                         UpdateStatus(null);
                         if (Visible) Rebuild(true);
                     });
@@ -2608,6 +2680,27 @@ namespace NoticiasTech
             File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
         }
 
+        // Diagnostico: NoticiasTech.exe /probar-traductor informe.txt
+        // Hace una pasada del traductor sobre las noticias guardadas y deja como termino (tambien queda en traductor.log).
+        static void ProbeTr(string outFile)
+        {
+            Store st = new Store();
+            st.Load();
+            StringBuilder sb = new StringBuilder();
+            sb.AppendLine("Antes: faltan " + Tr.Left(st));
+            DateTime t0 = DateTime.UtcNow;
+            int ticks = 0;
+            Tr.RunNow(st, delegate { ticks++; if (ticks >= 20) Tr.On = false; });   // 20 lotes bastan para medir
+            Tr.On = true;
+            st.Save();
+            sb.AppendLine("Despues: faltan " + Tr.Left(st));
+            sb.AppendLine("Lotes correctos: " + ticks + " en " + (int)(DateTime.UtcNow - t0).TotalSeconds + " s");
+            sb.AppendLine("Motivo de parada: " + (Tr.Note ?? "ninguno (termino)"));
+            Article ej = st.Snapshot().Where(a => a.Lg == "en" && !string.IsNullOrEmpty(a.SE)).OrderByDescending(a => a.D).FirstOrDefault();
+            if (ej != null) { sb.AppendLine("Ejemplo: " + ej.TE); sb.AppendLine("         " + ej.SE); }
+            File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
+        }
+
         // Diagnostico: NoticiasTech.exe /probar-imagenes informe.txt
         // Toma noticias guardadas sin imagen y comprueba si su pagina declara una; y decodifica algunas WebP.
         static void ProbeImages(string outFile)
@@ -2714,6 +2807,7 @@ namespace NoticiasTech
                 else if (a == "/icono" && i + 1 < args.Length) { UI.WriteIco(args[i + 1]); return 0; }
                 else if (a == "/probar-fuentes" && i + 1 < args.Length) { Probe(args[i + 1]); return 0; }
                 else if (a == "/probar-imagenes" && i + 1 < args.Length) { ProbeImages(args[i + 1]); return 0; }
+                else if (a == "/probar-traductor" && i + 1 < args.Length) { ProbeTr(args[i + 1]); return 0; }
             }
 
             bool created;
