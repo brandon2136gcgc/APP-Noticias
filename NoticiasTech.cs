@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.15")]
+[assembly: AssemblyFileVersion("1.16")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -1168,7 +1168,7 @@ namespace NoticiasTech
     // ------------------------------------------------------------------ almacen local
     class Store
     {
-        public const int KeepDays = 7;
+        public const int KeepDays = 5;
         const int MaxItems = 5000;
         readonly object lk = new object();
         readonly Dictionary<string, Article> map = new Dictionary<string, Article>();

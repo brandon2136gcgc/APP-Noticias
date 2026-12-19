@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 // ---------------------------------------------------------------- almacen, ajustes, actualizacion y traduccion
 object Repo {
-    const val KEEP_DAYS = 7
+    const val KEEP_DAYS = 5
     private const val MAX_ITEMS = 3000
     private const val DAY = 86400000L
 

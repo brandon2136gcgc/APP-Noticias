@@ -1,5 +1,5 @@
-version=1.15
-instalador=Instalador-NoticiasTech-v1.15.exe
-sha256_instalador=417aa0fd98d438ab67038719656dc0f53dadc5fb4800726d1e663749878722bb
-file=NoticiasTech-v1.15.exe
-sha256=03d5defdbf431292ec93017cdd97826f8620a21ee49cfe68ba27460e622b21ec
+version=1.16
+instalador=Instalador-NoticiasTech-v1.16.exe
+sha256_instalador=5ecf7027e52af10ff9d63efbe1d2dda6db15dd3fec25c0c9902a4bb6c587114b
+file=NoticiasTech-v1.16.exe
+sha256=1b023bd400741250a32497e451912ed8fd300251b23ffe3107cf97f9e243178e

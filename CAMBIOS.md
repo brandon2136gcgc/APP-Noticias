@@ -1,5 +1,8 @@
 # Historial de versiones
 
+## v1.16 — 2026-12-19
+- **Las apps guardan las noticias de los últimos 5 días** (antes 7) y van borrando solas las más antiguas, en Windows y en Android.
+
 ## v1.15 — 2026-12-19
 - **Windows: los resúmenes en inglés por fin entran en la cola de traducción con prioridad.** Antes se traducían todos los títulos y después los resúmenes; como Google corta el traductor (HTTP 429) antes de terminar los títulos, no se había traducido ni un solo resumen. Ahora las noticias de las últimas 24 horas se traducen completas (título y resumen juntos), después los títulos antiguos y al final los resúmenes antiguos.
 - El traductor gasta menos peticiones: si Google devuelve las líneas mal partidas se repite con medio lote en vez de ir noticia por noticia.
