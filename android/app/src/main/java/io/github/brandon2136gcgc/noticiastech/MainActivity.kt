@@ -277,8 +277,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ menu de opciones
     private fun showMenu(anchor: View) {
         val m = PopupMenu(this, anchor)
-        val langName = when (Repo.lang) { "es" -> "Español"; "en" -> "Inglés"; else -> "Todos" }
-        m.menu.add(0, 1, 0, "Idioma de las fuentes: $langName")
+        m.menu.add(0, 11, 0, "Traducir ahora")
         m.menu.add(0, 2, 0, "Traducir al español").setCheckable(true).setChecked(Repo.translate)
         m.menu.add(0, 3, 0, "Avisar de juegos gratis").setCheckable(true).setChecked(Repo.notifyFree)
         m.menu.add(0, 4, 0, "Avisar de noticias nuevas").setCheckable(true).setChecked(Repo.notifyNews)
@@ -290,10 +289,6 @@ class MainActivity : Activity() {
         m.menu.add(0, 8, 0, "Acerca de")
         m.setOnMenuItemClickListener { item ->
             when (item.itemId) {
-                1 -> choose("Idioma de las fuentes", arrayOf("Todos", "Español", "Inglés"), arrayOf("todos", "es", "en").indexOf(Repo.lang)) {
-                    Repo.lang = arrayOf("todos", "es", "en")[it]
-                    rebuild(false)
-                }
                 2 -> {
                     Repo.translate = !Repo.translate
                     rebuild(true)
@@ -322,6 +317,11 @@ class MainActivity : Activity() {
                 8 -> about()
                 9 -> checkUpdate(true)
                 10 -> markAllRead()
+                11 -> {
+                    val n = Repo.forceTranslate()
+                    Toast.makeText(this, if (n == 0) "Todas las noticias ya están traducidas" else "Traduciendo $n noticias…", Toast.LENGTH_SHORT).show()
+                    rebuild(true)
+                }
             }
             true
         }
@@ -438,7 +438,7 @@ class MainActivity : Activity() {
 
     private fun rebuild(keepScroll: Boolean) {
         val all = Repo.snapshot()
-        val lang = Repo.lang
+        val lang = "todos"   // ya no se filtra por idioma: se muestran todas y las de ingles se traducen
         val words = query.split(' ').filter { it.isNotEmpty() }
         val counts = HashMap<String, Int>()
         val show = ArrayList<Article>()

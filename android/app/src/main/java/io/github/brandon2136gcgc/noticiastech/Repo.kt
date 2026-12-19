@@ -308,8 +308,8 @@ object Repo {
     }
 
     private fun trBlocked() {
-        // 15 min, 30 min, 1 h, 2 h y como mucho 4 h entre intentos
-        val step = minOf(maxOf(prefs.getLong("trEspera", 0L) * 2, 15 * 60000L), 4 * 3600000L)
+        // 5, 10, 20, 40 min y como mucho 1 h entre intentos ("Traducir ahora" reintenta ya)
+        val step = minOf(maxOf(prefs.getLong("trEspera", 0L) * 2, 5 * 60000L), 3600000L)
         val until = System.currentTimeMillis() + step
         prefs.edit().putLong("trEspera", step).putLong("trBloqueo", until).apply()
         trError = "Google limitó el traductor en esta red; se reintenta a las " +
@@ -328,6 +328,16 @@ object Repo {
         if (now - lastTrFail < 120000L) return   // el bloqueo de Google solo frena al traductor web: lo decide translateBlocking
         if (pendingTranslation() == 0 && pendingSummaries() == 0) return
         Thread { translateBlocking(600000L) }.start()
+    }
+
+    /** "Traducir ahora": olvida las esperas tras un fallo o un limite de Google y traduce ya. Devuelve cuantas faltan. */
+    fun forceTranslate(): Int {
+        if (!translate) translate = true
+        lastTrFail = 0L
+        prefs.edit().putLong("trEspera", 0L).putLong("trBloqueo", 0L).apply()
+        val n = pendingTranslation() + pendingSummaries()
+        if (n > 0) ensureTranslating()
+        return n
     }
 
     /** Traduce por lotes una linea por noticia. Devuelve false si hubo que parar por un fallo o un bloqueo. */

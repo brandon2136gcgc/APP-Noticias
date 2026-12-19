@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.13 — 2026-12-19
+- **Botón "Traducir"** en la barra superior de Windows (en Android: menú → "Traducir ahora"). Fuerza la traducción al momento de todo lo que siga en inglés, sin esperar a la pausa que la app hace cuando Google limita el traductor.
+- **Se quita el filtro de idioma** (Todas / Español / Inglés): ahora se muestran siempre todas las noticias y las que están en inglés se traducen.
+- Tras un límite de Google, la app reintenta antes: a los 5, 10, 20 y 40 minutos y como mucho cada hora (antes llegaba a esperar 4 horas, y por eso quedaban tantas noticias en inglés).
+
 ## v1.12 — 2026-12-10
 - **Nueva sección "Oficial"** con los canales propios de los fabricantes: Samsung (Colombia, Latinoamérica, global y Mobile Press), Apple (Newsroom en español e inglés, y sus actualizaciones de software), Huawei, Google (blog oficial y de Latinoamérica, Android Developers, versiones de Chrome), Windows (blog oficial e Insider), Lenovo y Motorola, Nokia, NVIDIA, AMD, ASUS, Meta, Ubuntu, Raspberry Pi y NASA.
 - Más medios conocidos: BBC (Mundo y Technology), The New York Times, CNBC, Forbes, Mashable, MakeUseOf, Electrek, y espacio (SpaceX y Starlink vía Teslarati, Space.com, SpaceNews, Ars Technica).

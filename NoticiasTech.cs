@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.12")]
+[assembly: AssemblyFileVersion("1.13")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -992,7 +992,7 @@ namespace NoticiasTech
         public static bool SummaryPending(Article a) { return a.Lg == "en" && !string.IsNullOrEmpty(a.TE) && a.SE == null && !string.IsNullOrEmpty(a.S); }
 
         // Google limita por red a quien le pide demasiado: cuando responde con un bloqueo
-        // se le deja en paz 15 min, 30 min, 1 h, 2 h y como mucho 4 h entre intentos.
+        // se le deja en paz 5, 10, 20, 40 min y como mucho 1 h entre intentos (el boton Traducir reintenta ya).
         public static long BlockedUntil;   // ticks UTC; 0 = libre
         public static int WaitMin;
 
@@ -1074,7 +1074,7 @@ namespace NoticiasTech
                 {
                     if (IsBlock(ex))
                     {
-                        WaitMin = Math.Min(Math.Max(WaitMin * 2, 15), 240);
+                        WaitMin = Math.Min(Math.Max(WaitMin * 2, 5), 60);
                         BlockedUntil = DateTime.UtcNow.AddMinutes(WaitMin).Ticks;
                         LastError = BlockMsg();
                         return false;
@@ -1950,9 +1950,8 @@ namespace NoticiasTech
         readonly Label status = new Label();
         readonly List<NavItem> nav = new List<NavItem>();
         readonly SearchBox search = new SearchBox();
-        readonly FlatBtn btnRefresh = new FlatBtn(), btnGear = new FlatBtn(), btnRead = new FlatBtn();
+        readonly FlatBtn btnRefresh = new FlatBtn(), btnGear = new FlatBtn(), btnRead = new FlatBtn(), btnTr = new FlatBtn();
         List<Article> shown = new List<Article>();   // las noticias que se ven ahora (seccion, idioma y busqueda actuales)
-        readonly FlatBtn[] langBtns = new FlatBtn[3];
         readonly System.Windows.Forms.Timer tick = new System.Windows.Forms.Timer(), searchTimer = new System.Windows.Forms.Timer();
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip gearMenu = new ContextMenuStrip(), itemMenu = new ContextMenuStrip(), trayMenu = new ContextMenuStrip();
@@ -2065,29 +2064,15 @@ namespace NoticiasTech
         {
             top.Dock = DockStyle.Top; top.Height = UI.Z(64); top.BackColor = UI.Bg;
             top.Controls.Add(search);
-            string[] ln = { "Todas", "Español", "Inglés" };
-            string[] lv = { "todos", "es", "en" };
-            for (int i = 0; i < 3; i++)
-            {
-                FlatBtn b = new FlatBtn();
-                b.Text = ln[i]; b.Tag = lv[i]; b.Selected = cfg.Lang == lv[i];
-                b.Click += delegate(object s, EventArgs e)
-                {
-                    cfg.Lang = (string)((Control)s).Tag;
-                    foreach (FlatBtn x in langBtns) { x.Selected = (string)x.Tag == cfg.Lang; x.Invalidate(); }
-                    Store.SaveCfg(cfg);
-                    Rebuild(false);
-                };
-                langBtns[i] = b;
-                top.Controls.Add(b);
-            }
             btnRefresh.Text = "Actualizar"; btnRefresh.Primary = true;
             btnRefresh.Click += delegate { StartRefresh(); };
             btnGear.Text = "Opciones  ▾";
             btnGear.Click += delegate { SyncMenu(); gearMenu.Show(btnGear, new Point(btnGear.Width - gearMenu.PreferredSize.Width, btnGear.Height + 4)); };
             btnRead.Text = "Marcar todas como leídas";
             btnRead.Click += delegate { foreach (Article a in shown) read.Add(a.K); SaveAll(); Rebuild(true); };
-            top.Controls.Add(btnRefresh); top.Controls.Add(btnGear); top.Controls.Add(btnRead);
+            btnTr.Text = "Traducir";
+            btnTr.Click += delegate { ForceTranslate(); };
+            top.Controls.Add(btnRefresh); top.Controls.Add(btnGear); top.Controls.Add(btnRead); top.Controls.Add(btnTr);
             top.Resize += delegate { LayoutTop(); };
             LayoutTop();
         }
@@ -2095,7 +2080,7 @@ namespace NoticiasTech
         void LayoutTop()
         {
             int h = UI.Z(36), y = (top.Height - h) / 2 + UI.Z(2), w = top.Width;
-            int gw = UI.Z(112), rw = UI.Z(104), lw = UI.Z(74), mw = UI.Z(186);
+            int gw = UI.Z(112), rw = UI.Z(104), tw = UI.Z(92), mw = UI.Z(186);
             int x = w - UI.Z(16) - gw;
             btnGear.SetBounds(x, y, gw, h);
             x -= UI.Z(8) + rw;
@@ -2103,7 +2088,8 @@ namespace NoticiasTech
             x -= UI.Z(8) + mw;
             btnRead.SetBounds(x, y, mw, h);
             x -= UI.Z(20);
-            for (int i = 2; i >= 0; i--) { x -= lw; langBtns[i].SetBounds(x, y, lw - UI.Z(4), h); }
+            x -= tw;
+            btnTr.SetBounds(x, y, tw, h);
             int sw = Math.Min(UI.Z(420), x - UI.Z(16) - UI.Z(16));
             search.SetBounds(UI.Z(16), y, Math.Max(UI.Z(120), sw), h);
         }
@@ -2111,6 +2097,19 @@ namespace NoticiasTech
         ToolStripMenuItem miStart, miTray, miTr;
         string trNote = "";
         DateTime lastTrEnd = DateTime.MinValue;
+
+        // Boton "Traducir": olvida la espera tras un limite de Google y traduce ya lo que este en ingles
+        void ForceTranslate()
+        {
+            if (!cfg.Translate) { cfg.Translate = true; Tr.On = true; Store.SaveCfg(cfg); Rebuild(true); }
+            Tr.BlockedUntil = 0; Tr.WaitMin = 0;
+            lastTrEnd = DateTime.MinValue;
+            int pend = store.Snapshot().Count(a => Tr.TitlePending(a) || Tr.SummaryPending(a));
+            if (pend == 0) { trNote = "todas las noticias ya están traducidas"; UpdateStatus(null); return; }
+            trNote = "traduciendo, faltan " + store.Snapshot().Count(Tr.TitlePending);
+            UpdateStatus(null);
+            StartTranslate();
+        }
 
         void StartTranslate()
         {
@@ -2322,7 +2321,6 @@ namespace NoticiasTech
             List<Article> show = new List<Article>();
             foreach (Article a in all)
             {
-                if (cfg.Lang != "todos" && a.Lg != cfg.Lang) continue;
                 if (query.Length > 0)
                 {
                     if (a.N == null) a.N = Txt.Norm(a.T + " " + a.S + " " + a.Src + " " + a.TE + " " + a.SE);
