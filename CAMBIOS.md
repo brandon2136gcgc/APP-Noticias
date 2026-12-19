@@ -1,5 +1,13 @@
 # Historial de versiones
 
+## v1.14 — 2026-12-19
+- **Al abrir, la app empieza en "Nuevas"** (antes en "Todas"). Solo la primera vez tras instalar empieza en "Todas", porque aún no hay nada nuevo que mostrar.
+- **Menos noticias con el recuadro gris.** Eran dos causas: fuentes cuyo RSS no trae imagen (un 14 % de las noticias) e imágenes en formato WebP que la app de Windows no sabía leer (otro 10 %).
+- Cuando una noticia llega sin imagen, la app la busca en la propia página de la noticia (la imagen que la web declara para compartir). En la prueba funcionó en 24 de 30 fuentes; Phoronix, SecurityWeek, MarkTechPost, The New York Times y OpenAI no la entregan y Simon Willison no tiene.
+- Windows: ahora lee WebP con los codecs de imagen de Windows.
+- Android: al volver a la app tras 20 minutos, "Nuevas" se renueva siempre con lo que llegó desde que la dejaste.
+- Diagnóstico nuevo en Windows: `NoticiasTech.exe /probar-imagenes informe.txt`.
+
 ## v1.13 — 2026-12-19
 - **Botón "Traducir"** en la barra superior de Windows (en Android: menú → "Traducir ahora"). Fuerza la traducción al momento de todo lo que siga en inglés, sin esperar a la pausa que la app hace cuando Google limita el traductor.
 - **Se quita el filtro de idioma** (Todas / Español / Inglés): ahora se muestran siempre todas las noticias y las que están en inglés se traducen.

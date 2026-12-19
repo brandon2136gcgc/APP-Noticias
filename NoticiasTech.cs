@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.13")]
+[assembly: AssemblyFileVersion("1.14")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -1350,6 +1350,49 @@ namespace NoticiasTech
         }
     }
 
+    // ------------------------------------------------------------------ imagen de la pagina de la noticia
+    // Muchas fuentes no ponen imagen en su RSS. Para esas se lee el principio de la pagina de la noticia
+    // y se toma la imagen que la propia web declara para compartir (og:image / twitter:image).
+    static class PageImg
+    {
+        const string Tags = @"(?:og:image(?::secure_url|:url)?|twitter:image(?::src)?)";
+        static readonly Regex rxA = new Regex(@"<meta\b[^>]*?(?:property|name)\s*=\s*[""']" + Tags + @"[""'][^>]*?content\s*=\s*[""']([^""']+)[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        static readonly Regex rxB = new Regex(@"<meta\b[^>]*?content\s*=\s*[""']([^""']+)[""'][^>]*?(?:property|name)\s*=\s*[""']" + Tags + @"[""']", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>Devuelve la direccion de la imagen o null. Bloquea: llamar desde un hilo de trabajo.</summary>
+        public static string Find(string pageUrl)
+        {
+            if (!Net.IsHttp(pageUrl)) return null;
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(pageUrl);
+            req.UserAgent = Net.UA;
+            req.Accept = "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5";
+            req.Headers["Accept-Language"] = "es-ES,es;q=0.9,en;q=0.8";
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            req.Timeout = 10000; req.ReadWriteTimeout = 10000;
+            req.AllowAutoRedirect = true; req.MaximumAutomaticRedirections = 5;
+            string html;
+            Uri final;
+            using (WebResponse resp = req.GetResponse())
+            using (Stream st = resp.GetResponseStream())
+            using (MemoryStream ms = new MemoryStream())
+            {
+                final = resp.ResponseUri;
+                byte[] buf = new byte[16384];
+                int n;
+                // Las etiquetas estan en la cabecera: basta con el principio de la pagina
+                while (ms.Length < 400 * 1024 && (n = st.Read(buf, 0, buf.Length)) > 0) ms.Write(buf, 0, n);
+                html = Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length);
+            }
+            Match m = rxA.Match(html);
+            if (!m.Success) m = rxB.Match(html);
+            if (!m.Success) return null;
+            string u = WebUtility.HtmlDecode(m.Groups[1].Value.Trim());
+            Uri abs;
+            if (!Uri.TryCreate(final, u, out abs)) return null;
+            return Net.IsHttp(abs.AbsoluteUri) ? abs.AbsoluteUri : null;
+        }
+    }
+
     // ------------------------------------------------------------------ miniaturas (descarga perezosa)
     static class Thumbs
     {
@@ -1361,6 +1404,39 @@ namespace NoticiasTech
         static int workers;
         public static Control Owner;
         public static int W = 160, H = 100;
+
+        static readonly HashSet<string> tried = new HashSet<string>();                  // noticias cuya pagina ya se consulto
+        static readonly Dictionary<string, Article> lookups = new Dictionary<string, Article>();
+        const string PagePrefix = "pagina|";
+
+        // Solo desde el hilo de la interfaz. Si la noticia no trae imagen, la busca una vez en su pagina.
+        public static Bitmap For(Article a)
+        {
+            if (!string.IsNullOrEmpty(a.I)) return Get(a.I);
+            if (string.IsNullOrEmpty(a.L) || !tried.Add(a.K)) return null;
+            lock (lk) lookups[PagePrefix + a.L] = a;
+            Get(PagePrefix + a.L);
+            return null;
+        }
+
+        // WebP y otros formatos que GDI+ no lee: se decodifican con los codecs de imagen de Windows (WIC)
+        public static Bitmap Wic(byte[] d)
+        {
+            using (MemoryStream ms = new MemoryStream(d))
+            {
+                System.Windows.Media.Imaging.BitmapDecoder dec = System.Windows.Media.Imaging.BitmapDecoder.Create(ms,
+                    System.Windows.Media.Imaging.BitmapCreateOptions.PreservePixelFormat, System.Windows.Media.Imaging.BitmapCacheOption.OnLoad);
+                System.Windows.Media.Imaging.FormatConvertedBitmap src = new System.Windows.Media.Imaging.FormatConvertedBitmap(
+                    dec.Frames[0], System.Windows.Media.PixelFormats.Bgra32, null, 0);
+                int w = src.PixelWidth, h = src.PixelHeight;
+                if (w < 1 || h < 1 || (long)w * h > 40000000L) return null;
+                Bitmap b = new Bitmap(w, h, PixelFormat.Format32bppArgb);
+                BitmapData bd = b.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+                try { src.CopyPixels(new System.Windows.Int32Rect(0, 0, w, h), bd.Scan0, bd.Stride * h, bd.Stride); }
+                finally { b.UnlockBits(bd); }
+                return b;
+            }
+        }
 
         // Solo desde el hilo de la interfaz. null = aun no hay imagen (o fallo).
         public static Bitmap Get(string url)
@@ -1415,13 +1491,36 @@ namespace NoticiasTech
                     url = todo.First.Value;
                     todo.RemoveFirst();
                 }
+                if (url.StartsWith(PagePrefix, StringComparison.Ordinal))
+                {
+                    string found = null;
+                    try { found = PageImg.Find(url.Substring(PagePrefix.Length)); } catch { }
+                    Control po = Owner;
+                    string key = url, f = found;
+                    try
+                    {
+                        if (po != null && po.IsHandleCreated && !po.IsDisposed)
+                            po.BeginInvoke((MethodInvoker)delegate
+                            {
+                                Article a;
+                                lock (lk) { pending.Remove(key); lookups.TryGetValue(key, out a); lookups.Remove(key); }
+                                if (a != null && f != null && string.IsNullOrEmpty(a.I)) { a.I = f; po.Invalidate(); }
+                            });
+                    }
+                    catch { }
+                    continue;
+                }
                 Bitmap bmp = null;
                 try
                 {
-                    byte[] d = Net.Download(url, 6 * 1024 * 1024, 12000, "image/jpeg,image/png,image/*;q=0.8,*/*;q=0.5");
-                    using (MemoryStream ms = new MemoryStream(d))
-                    using (Image img = Image.FromStream(ms))
-                        if (img.Width >= 80 && img.Height >= 50) bmp = Cover(img, W, H);
+                    byte[] d = Net.Download(url, 6 * 1024 * 1024, 12000, "image/jpeg,image/png,image/webp;q=0.9,image/*;q=0.8,*/*;q=0.5");
+                    Image img = null;
+                    try { img = Image.FromStream(new MemoryStream(d)); }
+                    catch { img = null; }
+                    if (img == null) img = Wic(d);
+                    if (img != null)
+                        using (img)
+                            if (img.Width >= 80 && img.Height >= 50) bmp = Cover(img, W, H);
                 }
                 catch { bmp = null; }
 
@@ -1749,7 +1848,7 @@ namespace NoticiasTech
                 if (c.Width > UI.Z(520))
                 {
                     Rectangle tr = new Rectangle(c.X + pad, c.Y + pad, Thumbs.W, Thumbs.H);
-                    Bitmap bmp = string.IsNullOrEmpty(a.I) ? null : Thumbs.Get(a.I);
+                    Bitmap bmp = Thumbs.For(a);
                     using (GraphicsPath tp = UI.Round(tr, UI.Z(7)))
                     {
                         if (bmp != null)
@@ -1956,7 +2055,7 @@ namespace NoticiasTech
         readonly NotifyIcon tray = new NotifyIcon();
         readonly ContextMenuStrip gearMenu = new ContextMenuStrip(), itemMenu = new ContextMenuStrip(), trayMenu = new ContextMenuStrip();
 
-        string cat = "Todas", query = "";
+        string cat = "Nuevas", query = "";   // al abrir se muestra la seccion Nuevas (pedido del usuario)
         volatile bool refreshing;
         bool startHidden, exiting;
         DateTime lastRefresh = DateTime.MinValue, lastTry = DateTime.MinValue;
@@ -1975,6 +2074,7 @@ namespace NoticiasTech
             sources.AddRange(Sources.LoadExtra());
             foreach (Source s in sources) if (cfg.Disabled.Contains(s.Url)) s.Enabled = false;
             newSince = cfg.LastClosed == 0 ? long.MaxValue : cfg.LastClosed;
+            if (cfg.LastClosed == 0) cat = "Todas";   // la primera vez aun no hay "nuevas": se empieza en Todas
 
             Text = "Noticias Tech";
             Icon = UI.AppIcon(32);
@@ -2508,6 +2608,42 @@ namespace NoticiasTech
             File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
         }
 
+        // Diagnostico: NoticiasTech.exe /probar-imagenes informe.txt
+        // Toma noticias guardadas sin imagen y comprueba si su pagina declara una; y decodifica algunas WebP.
+        static void ProbeImages(string outFile)
+        {
+            Store st = new Store();
+            st.Load();
+            List<Article> all = st.Snapshot();
+            StringBuilder sb = new StringBuilder();
+            int ok = 0, n = 0;
+            foreach (IGrouping<string, Article> g in all.Where(a => string.IsNullOrEmpty(a.I)).GroupBy(a => a.Src).OrderByDescending(x => x.Count()).Take(30))
+            {
+                Article a = g.First();
+                string r; n++;
+                try { r = PageImg.Find(a.L); if (r != null) ok++; else r = "(la pagina no declara imagen)"; }
+                catch (Exception ex) { r = "ERROR " + Net.Explain(ex); }
+                sb.AppendLine(string.Format("{0,-30} {1,3} sin imagen | {2}", g.Key, g.Count(), r.Length > 110 ? r.Substring(0, 110) : r));
+            }
+            sb.AppendLine("Paginas con imagen: " + ok + " de " + n + " fuentes probadas");
+            sb.AppendLine();
+            int wok = 0, wn = 0;
+            foreach (Article a in all.Where(x => !string.IsNullOrEmpty(x.I) && x.I.IndexOf(".webp", StringComparison.OrdinalIgnoreCase) >= 0).GroupBy(x => x.Src).Select(x => x.First()).Take(8))
+            {
+                wn++;
+                string r;
+                try
+                {
+                    byte[] d = Net.Download(a.I, 6 * 1024 * 1024, 12000, "image/webp,image/*;q=0.8,*/*;q=0.5");
+                    using (Bitmap b = Thumbs.Wic(d)) { r = b == null ? "no se pudo leer" : b.Width + "x" + b.Height; if (b != null) wok++; }
+                }
+                catch (Exception ex) { r = "ERROR " + ex.GetType().Name + ": " + ex.Message; }
+                sb.AppendLine(string.Format("WebP {0,-26} {1}", a.Src, r));
+            }
+            sb.AppendLine("WebP leidas: " + wok + " de " + wn);
+            File.WriteAllText(outFile, sb.ToString(), new UTF8Encoding(false));
+        }
+
         // Desinstalacion (la registra el instalador):  NoticiasTech.exe /desinstalar [/silencioso]
         // Solo actua si esta copia es la instalada; en modo silencioso nunca borra noticias ni ajustes.
         static int Uninstall(bool silent)
@@ -2577,6 +2713,7 @@ namespace NoticiasTech
                 if (a == "/min") min = true;
                 else if (a == "/icono" && i + 1 < args.Length) { UI.WriteIco(args[i + 1]); return 0; }
                 else if (a == "/probar-fuentes" && i + 1 < args.Length) { Probe(args[i + 1]); return 0; }
+                else if (a == "/probar-imagenes" && i + 1 < args.Length) { ProbeImages(args[i + 1]); return 0; }
             }
 
             bool created;

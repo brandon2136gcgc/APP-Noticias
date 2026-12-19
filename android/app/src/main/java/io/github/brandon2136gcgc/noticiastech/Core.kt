@@ -318,3 +318,44 @@ object Net {
         else -> e.message ?: e.javaClass.simpleName
     }
 }
+
+// ---------------------------------------------------------------- imagen de la pagina de la noticia
+// Muchas fuentes no ponen imagen en su RSS. Para esas se lee el principio de la pagina de la noticia
+// y se toma la imagen que la propia web declara para compartir (og:image / twitter:image).
+object PageImg {
+    private const val TAGS = "(?:og:image(?::secure_url|:url)?|twitter:image(?::src)?)"
+    private val reA = Regex("<meta\\b[^>]*?(?:property|name)\\s*=\\s*[\"']$TAGS[\"'][^>]*?content\\s*=\\s*[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+    private val reB = Regex("<meta\\b[^>]*?content\\s*=\\s*[\"']([^\"']+)[\"'][^>]*?(?:property|name)\\s*=\\s*[\"']$TAGS[\"']", RegexOption.IGNORE_CASE)
+
+    /** Devuelve la direccion de la imagen o null. Bloquea: llamar desde un hilo de fondo. */
+    fun find(pageUrl: String): String? {
+        if (!Net.isHttp(pageUrl)) return null
+        val c = URL(pageUrl).openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 8000
+            c.readTimeout = 10000
+            c.instanceFollowRedirects = true
+            c.setRequestProperty("User-Agent", Net.UA)
+            c.setRequestProperty("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5")
+            c.setRequestProperty("Accept-Language", "es-ES,es;q=0.9,en;q=0.8")
+            if (c.responseCode != 200) return null
+            val out = ByteArrayOutputStream()
+            c.inputStream.use { input ->
+                val buf = ByteArray(16384)
+                // Las etiquetas estan en la cabecera: basta con el principio de la pagina
+                while (out.size() < 400 * 1024) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    out.write(buf, 0, n)
+                }
+            }
+            val html = String(out.toByteArray(), Charsets.UTF_8)
+            val m = reA.find(html) ?: reB.find(html) ?: return null
+            val raw = m.groupValues[1].trim().replace("&amp;", "&")
+            val abs = URL(c.url, raw).toString()
+            return if (Net.isHttp(abs)) abs else null
+        } finally {
+            c.disconnect()
+        }
+    }
+}

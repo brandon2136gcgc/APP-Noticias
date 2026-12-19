@@ -529,6 +529,32 @@ object Thumbs {
     private val pool = Executors.newFixedThreadPool(4)
     private val main = Handler(Looper.getMainLooper())
 
+    private val tried: MutableSet<String> = Collections.synchronizedSet(HashSet<String>())   // noticias cuya pagina ya se consulto
+
+    /** Miniatura de una noticia. Si el RSS no traia imagen, la busca una vez en la pagina de la noticia. */
+    fun loadFor(a: Article, view: ImageView, w: Int, h: Int) {
+        val img = a.i
+        if (!img.isNullOrEmpty()) {
+            load(img, view, w, h)
+            return
+        }
+        val key = "pagina:" + a.k
+        view.tag = key
+        view.setImageDrawable(null)
+        if (!Net.isHttp(a.l) || !tried.add(a.k)) return
+        pool.execute {
+            val found: String? = try {
+                PageImg.find(a.l)
+            } catch (e: Throwable) {
+                null
+            }
+            if (found != null) {
+                if (a.i.isNullOrEmpty()) a.i = found
+                main.post { if (view.tag == key) load(found, view, w, h) }
+            }
+        }
+    }
+
     fun load(url: String?, view: ImageView, w: Int, h: Int) {
         view.tag = url
         if (url == null || failed.contains(url)) {

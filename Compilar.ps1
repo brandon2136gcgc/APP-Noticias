@@ -14,7 +14,9 @@ $fuente = Join-Path $aqui 'NoticiasTech.cs'
 $ico = Join-Path $aqui 'NoticiasTech.ico'
 
 $refs = '/r:System.dll', '/r:System.Core.dll', '/r:System.Drawing.dll', '/r:System.Windows.Forms.dll',
-        '/r:System.Xml.dll', '/r:System.Web.Extensions.dll'
+        '/r:System.Xml.dll', '/r:System.Web.Extensions.dll',
+        # WPF: solo para decodificar WebP con los codecs de imagen de Windows
+        "/r:$(Split-Path $csc)\WPF\PresentationCore.dll", "/r:$(Split-Path $csc)\WPF\WindowsBase.dll", '/r:System.Xaml.dll'
 $base = @('/nologo', '/target:winexe', '/optimize+', '/codepage:65001', '/platform:anycpu') + $refs
 
 # El icono lo dibuja la propia app: se compila una vez sin icono para generarlo.

@@ -53,7 +53,7 @@ class MainActivity : Activity() {
     private val chips = LinkedHashMap<String, TextView>()
     private val adapter = NewsAdapter()
     private val ui = Handler(Looper.getMainLooper())
-    private var cat = Cats.TODAS
+    private var cat = Cats.NUEVAS   // al abrir se muestra la seccion Nuevas (pedido del usuario)
     private var query = ""
     private var progress: String? = null
     private val searchRun = Runnable { rebuild(false) }
@@ -93,6 +93,7 @@ class MainActivity : Activity() {
         Repo.init(this)
         Notifier.channels(this)
         buildUi()
+        if (Repo.firstRun) cat = Cats.TODAS   // la primera vez aun no hay "nuevas": se empieza en Todas
         handleIntent(intent)
         rebuild(false)
         Work.schedule(this)
@@ -126,7 +127,7 @@ class MainActivity : Activity() {
         val exit = Repo.lastExit
         val now = System.currentTimeMillis()
         // "Nuevas" = lo que llego desde la ultima vez que se dejo la app un buen rato
-        if (exit > 0 && now - exit > 20 * 60000L && Repo.newSince != Long.MAX_VALUE && cat != Cats.NUEVAS) Repo.markSeen(exit)
+        if (exit > 0 && now - exit > 20 * 60000L && Repo.newSince != Long.MAX_VALUE) Repo.markSeen(exit)
         rebuild(true)
         if (now - Repo.lastRefresh > 10 * 60000L) startRefresh()
         checkUpdate(false)
@@ -669,7 +670,7 @@ class MainActivity : Activity() {
             h.mark.background = if (isNew) round(Cats.color(Cats.NUEVAS), 2) else null
             h.initials.text = initials(a.src)
             h.initials.setTextColor((cc and 0x00FFFFFF) or 0x99000000.toInt())
-            Thumbs.load(a.i, h.image, dp(104), dp(78))
+            Thumbs.loadFor(a, h.image, dp(104), dp(78))
 
             h.itemView.setOnClickListener {
                 openArticle(a)
