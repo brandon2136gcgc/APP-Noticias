@@ -1,5 +1,11 @@
 # Historial de versiones
 
+## v1.18 — 2026-12-27
+- **Windows: el traductor se dosifica para que lo recién llegado no se quede en inglés.** Medido en `traductor.log`: Google aceptó 110 peticiones seguidas (2.792 textos) y después rechazó todo durante más de 10 minutos, también las noticias nuevas. Ahora la app se limita sola a 50 peticiones por hora y lo antiguo (más de 24 h) solo puede gastar 30, así siempre queda cupo para lo que acaba de llegar.
+- Cuando se acaba la tanda, la barra de estado dice a qué hora sigue.
+- El botón "Traducir" ya no insiste si Google acaba de rechazar (espera 3 minutos entre intentos): insistir alargaba el corte.
+- Android: sin cambios de funcionamiento; solo sube de versión para coincidir.
+
 ## v1.17 — 2026-12-27
 - **Noticias sin imagen:** en lugar del recuadro gris con dos letras, ahora se muestra un recuadro con el color de la sección y el nombre completo de la fuente (Windows y Android).
 - Phoronix seguirá sin imagen: su web rechaza a la app con un filtro anti-bots y no se esquiva.

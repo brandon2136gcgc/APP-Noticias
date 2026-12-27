@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.17")]
+[assembly: AssemblyFileVersion("1.18")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -1013,6 +1013,7 @@ namespace NoticiasTech
         // se le deja en paz 5, 10, 20, 40 min y como mucho 1 h entre intentos (el boton Traducir reintenta ya).
         public static long BlockedUntil;   // ticks UTC; 0 = libre
         public static int WaitMin;
+        public static long LastBlockAt;    // ticks UTC del ultimo rechazo de Google
 
         public static bool Blocked { get { return DateTime.UtcNow.Ticks < BlockedUntil; } }
 
@@ -1048,7 +1049,49 @@ namespace NoticiasTech
             t.Start();
         }
 
-        class Job { public Article A; public bool Sum; }
+        // Cupo propio. Medido en traductor.log (2026-12-27): Google acepto 110 peticiones seguidas (330.000 caracteres)
+        // y despues rechazo todo con HTTP 429 durante mas de 10 minutos, tambien las noticias recien llegadas.
+        // Para no llegar a ese corte la app se limita sola: como mucho HourMax peticiones por hora, y lo antiguo
+        // (mas de 24 h) solo puede gastar HourOld, de modo que siempre queda cupo para lo que acaba de llegar.
+        const int HourMax = 50, HourOld = 30;
+        static List<long> spent;
+
+        static string QuotaFile { get { return Path.Combine(Paths.Dir, "traductor-cupo.txt"); } }
+
+        static int Used()
+        {
+            if (spent == null)
+            {
+                spent = new List<long>();
+                try
+                {
+                    if (File.Exists(QuotaFile))
+                        foreach (string l in File.ReadAllLines(QuotaFile)) { long t; if (long.TryParse(l.Trim(), out t)) spent.Add(t); }
+                }
+                catch { }
+            }
+            long min = DateTime.UtcNow.AddHours(-1).Ticks, now = DateTime.UtcNow.Ticks;
+            spent.RemoveAll(t => t < min || t > now);
+            spent.Sort();
+            return spent.Count;
+        }
+
+        static void Spend()
+        {
+            Used();
+            spent.Add(DateTime.UtcNow.Ticks);
+            try { File.WriteAllLines(QuotaFile, spent.Select(t => t.ToString()).ToArray()); } catch { }
+        }
+
+        /// <summary>Hora local a la que vuelve a haber cupo para ese limite.</summary>
+        static string NextSlot(int limit)
+        {
+            int n = Used();
+            if (n < limit || n == 0) return DateTime.Now.ToString("HH:mm");
+            return new DateTime(spent[n - limit], DateTimeKind.Utc).AddHours(1).AddMinutes(1).ToLocalTime().ToString("HH:mm");
+        }
+
+        class Job { public Article A; public bool Sum; public bool Fresh; }
 
         /// <summary>Una pasada completa en el hilo que llama (solo para el diagnostico).</summary>
         public static void RunNow(Store store, Action progress) { Run(store, progress); }
@@ -1064,8 +1107,8 @@ namespace NoticiasTech
             List<Job> jobs = new List<Job>();
             foreach (Article a in all.Where(x => x.D >= recent))
             {
-                if (string.IsNullOrEmpty(a.TE)) jobs.Add(new Job { A = a });
-                if (a.SE == null && !string.IsNullOrEmpty(a.S)) jobs.Add(new Job { A = a, Sum = true });
+                if (string.IsNullOrEmpty(a.TE)) jobs.Add(new Job { A = a, Fresh = true });
+                if (a.SE == null && !string.IsNullOrEmpty(a.S)) jobs.Add(new Job { A = a, Sum = true, Fresh = true });
             }
             foreach (Article a in all.Where(x => x.D < recent))
                 if (string.IsNullOrEmpty(a.TE)) jobs.Add(new Job { A = a });
@@ -1076,7 +1119,7 @@ namespace NoticiasTech
             string end = "completo";
             try { end = Batches(jobs, progress, ref reqs, ref chars, ref done); }
             catch (Exception ex) { end = "error: " + Net.Explain(ex); LastError = Net.Explain(ex); }
-            if (jobs.Count > 0) Log(string.Format("pendientes={0} traducidas={1} peticiones={2} caracteres={3} fin={4}", jobs.Count, done, reqs, chars, end));
+            if (reqs > 0) Log(string.Format("pendientes={0} traducidas={1} peticiones={2} caracteres={3} fin={4}", jobs.Count, done, reqs, chars, end));
         }
 
         // Registro para poder diagnosticar los cortes de Google con datos (cuantas peticiones aguanta y con que codigo corta)
@@ -1120,9 +1163,16 @@ namespace NoticiasTech
                     chars += line.Length + 1; i++;
                 }
                 if (batch.Count == 0) continue;
+                int limit = batch[0].Fresh ? HourMax : HourOld;
+                if (Used() >= limit)
+                {
+                    LastError = "se traduce por tandas para no superar el límite de Google; sigue a las " + NextSlot(limit);
+                    return "cupo propio (" + Used() + " peticiones en la ultima hora)";
+                }
                 try
                 {
                     reqs++; total += chars;
+                    Spend();
                     string[] res = Call(lines);
                     if (res.Length != lines.Count && lines.Count > 1)
                     {
@@ -1148,6 +1198,7 @@ namespace NoticiasTech
                     {
                         WaitMin = Math.Min(Math.Max(WaitMin * 2, 5), 60);
                         BlockedUntil = DateTime.UtcNow.AddMinutes(WaitMin).Ticks;
+                        LastBlockAt = DateTime.UtcNow.Ticks;
                         LastError = BlockMsg();
                         return "bloqueo HTTP " + HttpCode(ex) + " (espera " + WaitMin + " min)";
                     }
@@ -2286,6 +2337,13 @@ namespace NoticiasTech
         void ForceTranslate()
         {
             if (!cfg.Translate) { cfg.Translate = true; Tr.On = true; Store.SaveCfg(cfg); Rebuild(true); }
+            // Si Google acaba de rechazar, insistir solo alarga el corte: el boton espera 3 minutos entre intentos
+            if (Tr.Blocked && (DateTime.UtcNow - new DateTime(Tr.LastBlockAt, DateTimeKind.Utc)).TotalMinutes < 3)
+            {
+                trNote = "Google acaba de rechazar el traductor; insistir alarga el corte. " + Tr.Note;
+                UpdateStatus(null);
+                return;
+            }
             Tr.BlockedUntil = 0; Tr.WaitMin = 0;
             lastTrEnd = DateTime.MinValue;
             int pend = Tr.Left(store) == "" ? 0 : 1;
