@@ -308,6 +308,7 @@ object Repo {
         if (local != null) return "no se pudo preparar el traductor del teléfono: $local"
         if (System.currentTimeMillis() < until) return blockMsg(until)
         return trError
+    }
 
     /** Estado del traductor en palabras, para "Acerca de". */
     fun trState(): String = when {
@@ -316,7 +317,6 @@ object Repo {
         LocalTr.isDownloading -> "bajando los idiomas al teléfono (unos 30 MB); mientras tanto, traductor web"
         LocalTr.lastError != null -> "el del teléfono no se pudo preparar (" + LocalTr.lastError + "); se usa el traductor web"
         else -> "aún no se ha preparado el del teléfono"
-    }
     }
 
     private fun trBlocked() {
