@@ -1,5 +1,11 @@
 # Historial de versiones
 
+## v1.19 — 2026-12-27
+- **Windows: traductor oficial de Azure con clave propia (opcional).** Google rechazó el traductor gratuito en esta red durante más de 2 horas y media (`traductor.log`, 15:18 a 17:50). En el menú, "Traductor de Azure (clave propia)…" permite pegar la clave y la región del recurso Translator; la app la prueba, la guarda cifrada para la cuenta de Windows (nunca en el repositorio) y desde entonces traduce con Azure.
+- Para no pasar del plan gratuito (2 millones de caracteres al mes) la app lleva su propia cuenta: los títulos se traducen siempre y los resúmenes se reparten por días. Lo que Azure no haga lo intenta Google con su cupo por hora.
+- Sin clave todo sigue como antes.
+- Android: sin cambios de funcionamiento (traduce en el propio teléfono); solo sube de versión para coincidir.
+
 ## v1.18 — 2026-12-27
 - **Windows: el traductor se dosifica para que lo recién llegado no se quede en inglés.** Medido en `traductor.log`: Google aceptó 110 peticiones seguidas (2.792 textos) y después rechazó todo durante más de 10 minutos, también las noticias nuevas. Ahora la app se limita sola a 50 peticiones por hora y lo antiguo (más de 24 h) solo puede gastar 30, así siempre queda cupo para lo que acaba de llegar.
 - Cuando se acaba la tanda, la barra de estado dice a qué hora sigue.

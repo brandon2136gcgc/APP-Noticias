@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.18")]
+[assembly: AssemblyFileVersion("1.19")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -63,6 +63,8 @@ namespace NoticiasTech
         public bool KeepInTray = false;
         public bool Translate = true;
         public long LastClosed = 0;
+        public string AzKey = "";       // clave del traductor de Azure, cifrada para esta cuenta de Windows
+        public string AzRegion = "";
         public long TrBlockedUntil = 0;   // el traductor de Google limito esta red hasta entonces (ticks UTC)
         public int TrWaitMin = 0;
         public List<string> Disabled = new List<string>();
@@ -928,6 +930,117 @@ namespace NoticiasTech
         }
     }
 
+    // ------------------------------------------------------------------ traductor oficial de Azure (clave propia)
+    // Opcional. Con una clave del recurso "Translator" de Azure la app deja de depender del servicio gratuito de
+    // Google, que corta por red. La clave la pega el usuario en la app y se guarda cifrada para su cuenta de Windows.
+    static class Az
+    {
+        public const int MonthMax = 2000000;   // caracteres gratis al mes del plan F0
+        public static string Key = "", Region = "";
+        public static bool Bad;                // Azure rechazo la clave en esta sesion
+        public static long PausedUntil;        // ticks UTC
+
+        public static bool Ready { get { return Key.Length > 0 && !Bad && DateTime.UtcNow.Ticks >= PausedUntil; } }
+
+        public static string Protect(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            return Convert.ToBase64String(System.Security.Cryptography.ProtectedData.Protect(Encoding.UTF8.GetBytes(s), null, System.Security.Cryptography.DataProtectionScope.CurrentUser));
+        }
+
+        public static string Unprotect(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return "";
+            try { return Encoding.UTF8.GetString(System.Security.Cryptography.ProtectedData.Unprotect(Convert.FromBase64String(s), null, System.Security.Cryptography.DataProtectionScope.CurrentUser)); }
+            catch { return ""; }
+        }
+
+        // Contador propio de caracteres del mes, para no pasar del plan gratuito
+        static string month; static int used;
+        static string UseFile { get { return Path.Combine(Paths.Dir, "traductor-azure.txt"); } }
+
+        public static int Used()
+        {
+            string now = DateTime.Now.ToString("yyyy-MM");
+            if (month != now)
+            {
+                month = now; used = 0;
+                try
+                {
+                    string[] p = File.ReadAllText(UseFile).Trim().Split(' ');
+                    if (p.Length == 2 && p[0] == now) int.TryParse(p[1], out used);
+                }
+                catch { }
+            }
+            return used;
+        }
+
+        static void Add(int n)
+        {
+            Used(); used += n;
+            try { File.WriteAllText(UseFile, month + " " + used); } catch { }
+        }
+
+        public static bool TitleOk { get { return Used() < MonthMax - 50000; } }
+
+        // Los resumenes gastan casi todo: se reparten por dias para que el cupo dure el mes entero
+        public static bool SummaryOk
+        {
+            get { DateTime d = DateTime.Now; return Used() < 1800000L * d.Day / DateTime.DaysInMonth(d.Year, d.Month); }
+        }
+
+        public static string[] Call(List<string> lines) { return Call(lines, Key, Region); }
+
+        public static string[] Call(List<string> lines, string key, string region)
+        {
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://api.cognitive.microsofttranslator.com/translate?api-version=3.0&from=en&to=es");
+            req.Method = "POST";
+            req.ContentType = "application/json; charset=UTF-8";
+            req.Headers["Ocp-Apim-Subscription-Key"] = key;
+            region = (region ?? "").Trim();
+            if (region.Length > 0 && !region.Equals("global", StringComparison.OrdinalIgnoreCase)) req.Headers["Ocp-Apim-Subscription-Region"] = region;
+            req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
+            req.Timeout = 20000; req.ReadWriteTimeout = 20000;
+            JavaScriptSerializer js = new JavaScriptSerializer();
+            js.MaxJsonLength = int.MaxValue;
+            List<Dictionary<string, string>> items = new List<Dictionary<string, string>>();
+            int chars = 0;
+            foreach (string l in lines)
+            {
+                Dictionary<string, string> d = new Dictionary<string, string>();
+                d["Text"] = l; items.Add(d); chars += l.Length;
+            }
+            byte[] body = Encoding.UTF8.GetBytes(js.Serialize(items));
+            req.ContentLength = body.Length;
+            using (Stream rs = req.GetRequestStream()) rs.Write(body, 0, body.Length);
+            string json;
+            using (WebResponse resp = req.GetResponse())
+            using (StreamReader sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                json = sr.ReadToEnd();
+            Add(chars);
+            object[] root = js.DeserializeObject(json) as object[];
+            if (root == null || root.Length != lines.Count) throw new InvalidOperationException("Respuesta inesperada de Azure");
+            string[] res = new string[root.Length];
+            for (int i = 0; i < root.Length; i++)
+            {
+                Dictionary<string, object> o = root[i] as Dictionary<string, object>;
+                object[] tr = o != null && o.ContainsKey("translations") ? o["translations"] as object[] : null;
+                Dictionary<string, object> t = tr != null && tr.Length > 0 ? tr[0] as Dictionary<string, object> : null;
+                res[i] = t != null && t.ContainsKey("text") ? t["text"] as string : null;
+            }
+            return res;
+        }
+
+        /// <summary>Explica en palabras un rechazo de Azure.</summary>
+        public static string Explain(int code)
+        {
+            if (code == 401) return "Azure no reconoce la clave o la región; revísalas en el menú, Traductor de Azure";
+            if (code == 403) return "Azure rechazó la petición: cupo gratuito del mes agotado o clave sin permiso";
+            if (code == 429) return "Azure pide ir más despacio; se reintenta en unos minutos";
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ traduccion ingles -> espanol
     // Usa el servicio web gratuito del traductor de Google (no oficial, sin clave). Si falla o limita
     // las peticiones, la noticia se queda en ingles y se reintenta en la siguiente actualizacion.
@@ -1023,7 +1136,10 @@ namespace NoticiasTech
         }
 
         /// <summary>Motivo por el que quedan noticias sin traducir, si se conoce.</summary>
-        public static string Note { get { return Blocked ? BlockMsg() : LastError; } }
+        public static string Note { get { return Az.Ready && LastError != null ? LastError : (Blocked ? BlockMsg() : LastError); } }
+
+        /// <summary>Sin traductor disponible ahora: Google en pausa y sin clave de Azure utilizable.</summary>
+        public static bool Stopped { get { return Blocked && !Az.Ready; } }
 
         static bool IsBlock(Exception ex)
         {
@@ -1037,7 +1153,7 @@ namespace NoticiasTech
         // Traduce en segundo plano lo pendiente, primero lo mas reciente.
         public static void Start(Store store, Action progress, Action done)
         {
-            if (!On || Blocked) return;
+            if (!On || Stopped) return;
             if (Interlocked.Exchange(ref running, 1) == 1) return;
             Thread t = new Thread(delegate()
             {
@@ -1117,9 +1233,26 @@ namespace NoticiasTech
 
             int reqs = 0, chars = 0, done = 0;
             string end = "completo";
-            try { end = Batches(jobs, progress, ref reqs, ref chars, ref done); }
+            string motor = "google";
+            try
+            {
+                if (Az.Ready)
+                {
+                    motor = "azure";
+                    end = Batches(jobs, progress, true, ref reqs, ref chars, ref done);
+                    if (reqs > 0) Log(string.Format("motor=azure pendientes={0} traducidas={1} peticiones={2} caracteres={3} mes={4} fin={5}", jobs.Count, done, reqs, chars, Az.Used(), end));
+                    jobs = jobs.Where(j => j.Sum ? j.A.SE == null : string.IsNullOrEmpty(j.A.TE)).ToList();
+                    if (jobs.Count == 0 || Blocked) return;
+                    // lo que Azure no hizo (cupo del dia o fallo) lo intenta Google con su cupo por hora
+                    motor = "google"; reqs = 0; chars = 0; done = 0;
+                    string azNote = LastError;
+                    end = Batches(jobs, progress, false, ref reqs, ref chars, ref done);
+                    if (azNote != null && Az.Ready) LastError = azNote;
+                }
+                else end = Batches(jobs, progress, false, ref reqs, ref chars, ref done);
+            }
             catch (Exception ex) { end = "error: " + Net.Explain(ex); LastError = Net.Explain(ex); }
-            if (reqs > 0) Log(string.Format("pendientes={0} traducidas={1} peticiones={2} caracteres={3} fin={4}", jobs.Count, done, reqs, chars, end));
+            if (reqs > 0) Log(string.Format("motor={0} pendientes={1} traducidas={2} peticiones={3} caracteres={4} fin={5}", motor, jobs.Count, done, reqs, chars, end));
         }
 
         // Registro para poder diagnosticar los cortes de Google con datos (cuantas peticiones aguanta y con que codigo corta)
@@ -1142,9 +1275,11 @@ namespace NoticiasTech
         }
 
         /// <summary>Traduce por lotes, una linea por texto. Devuelve como termino: "completo", "bloqueo HTTP n", "error: ..." o "apagado".</summary>
-        static string Batches(List<Job> pend, Action progress, ref int reqs, ref int total, ref int done)
+        static string Batches(List<Job> pend, Action progress, bool az, ref int reqs, ref int total, ref int done)
         {
-            const int MaxItems = 30, MaxChars = 3600, PauseMs = 2500;
+            // Azure admite lotes mayores y no hace falta espaciarlos tanto
+            int MaxItems = az ? 50 : 30, MaxChars = az ? 9000 : 3600, PauseMs = az ? 400 : 2500;
+            bool skipped = false;
             int i = 0, fails = 0, cap = MaxItems;
             while (i < pend.Count)
             {
@@ -1157,6 +1292,7 @@ namespace NoticiasTech
                     Job j = pend[i];
                     // otro lote (o una pasada anterior) pudo dejarlo ya hecho
                     if (j.Sum ? j.A.SE != null : !string.IsNullOrEmpty(j.A.TE)) { i++; continue; }
+                    if (az && !(j.Sum ? Az.SummaryOk : Az.TitleOk)) { skipped = true; i++; continue; }
                     string line = (j.Sum ? j.A.S : j.A.T).Replace('\n', ' ').Replace('\r', ' ');
                     if (batch.Count > 0 && chars + line.Length + 1 > MaxChars) break;
                     batch.Add(j); lines.Add(line);
@@ -1164,7 +1300,7 @@ namespace NoticiasTech
                 }
                 if (batch.Count == 0) continue;
                 int limit = batch[0].Fresh ? HourMax : HourOld;
-                if (Used() >= limit)
+                if (!az && Used() >= limit)
                 {
                     LastError = "se traduce por tandas para no superar el límite de Google; sigue a las " + NextSlot(limit);
                     return "cupo propio (" + Used() + " peticiones en la ultima hora)";
@@ -1172,8 +1308,8 @@ namespace NoticiasTech
                 try
                 {
                     reqs++; total += chars;
-                    Spend();
-                    string[] res = Call(lines);
+                    if (!az) Spend();
+                    string[] res = az ? Az.Call(lines) : Call(lines);
                     if (res.Length != lines.Count && lines.Count > 1)
                     {
                         // el servicio unio o partio lineas: se repite con la mitad (antes iba una a una y gastaba 30 peticiones)
@@ -1190,11 +1326,20 @@ namespace NoticiasTech
                     }
                     cap = MaxItems;
                     fails = 0;
-                    WaitMin = 0; BlockedUntil = 0;
+                    if (!az) { WaitMin = 0; BlockedUntil = 0; }
                 }
                 catch (Exception ex)
                 {
-                    if (IsBlock(ex))
+                    int code = HttpCode(ex);
+                    if (az && (code == 401 || code == 403 || code == 429))
+                    {
+                        // 401: clave mala (no se insiste en esta sesion); 403: cupo del mes; 429: demasiado deprisa
+                        if (code == 401) Az.Bad = true;
+                        else Az.PausedUntil = DateTime.UtcNow.AddMinutes(code == 403 ? 360 : 15).Ticks;
+                        LastError = Az.Explain(code);
+                        return "azure HTTP " + code;
+                    }
+                    if (!az && IsBlock(ex))
                     {
                         WaitMin = Math.Min(Math.Max(WaitMin * 2, 5), 60);
                         BlockedUntil = DateTime.UtcNow.AddMinutes(WaitMin).Ticks;
@@ -1211,6 +1356,11 @@ namespace NoticiasTech
                 }
                 try { progress(); } catch { }
                 Thread.Sleep(PauseMs);
+            }
+            if (skipped)
+            {
+                LastError = "cupo gratuito de Azure repartido por días; los resúmenes que faltan siguen mañana";
+                return "cupo diario de azure";
             }
             return "completo";
         }
@@ -2203,7 +2353,7 @@ namespace NoticiasTech
         {
             startHidden = hidden;
             cfg = Store.LoadCfg();
-            Tr.On = cfg.Translate; Tr.BlockedUntil = cfg.TrBlockedUntil; Tr.WaitMin = cfg.TrWaitMin;
+            Az.Key = Az.Unprotect(cfg.AzKey); Az.Region = cfg.AzRegion ?? ""; Tr.On = cfg.Translate; Tr.BlockedUntil = cfg.TrBlockedUntil; Tr.WaitMin = cfg.TrWaitMin;
             read = new HashSet<string>(cfg.Read);
             sources = Sources.Default();
             sources.AddRange(Sources.LoadExtra());
@@ -2248,7 +2398,7 @@ namespace NoticiasTech
                 else
                 {
                     // Si el traductor fallo o quedo a medias, reintentar cada minuto sin esperar a la proxima actualizacion
-                    if (!refreshing && cfg.Translate && !Tr.Blocked && (DateTime.UtcNow - lastTrEnd).TotalMinutes >= 2 && Tr.Left(store) != "") StartTranslate();
+                    if (!refreshing && cfg.Translate && !Tr.Stopped && (DateTime.UtcNow - lastTrEnd).TotalMinutes >= 2 && Tr.Left(store) != "") StartTranslate();
                     if (Updater.ReadyVer != null && !Visible) { ApplyUpdate(true); return; }
                     if ((DateTime.UtcNow - lastUpdCheck).TotalHours >= 3) StartUpdateCheck(false);
                     UpdateStatus(null);
@@ -2338,13 +2488,14 @@ namespace NoticiasTech
         {
             if (!cfg.Translate) { cfg.Translate = true; Tr.On = true; Store.SaveCfg(cfg); Rebuild(true); }
             // Si Google acaba de rechazar, insistir solo alarga el corte: el boton espera 3 minutos entre intentos
-            if (Tr.Blocked && (DateTime.UtcNow - new DateTime(Tr.LastBlockAt, DateTimeKind.Utc)).TotalMinutes < 3)
+            if (Tr.Stopped && (DateTime.UtcNow - new DateTime(Tr.LastBlockAt, DateTimeKind.Utc)).TotalMinutes < 3)
             {
                 trNote = "Google acaba de rechazar el traductor; insistir alarga el corte. " + Tr.Note;
                 UpdateStatus(null);
                 return;
             }
-            Tr.BlockedUntil = 0; Tr.WaitMin = 0;
+            if (!Az.Ready) { Tr.BlockedUntil = 0; Tr.WaitMin = 0; }
+            Az.Bad = false;
             lastTrEnd = DateTime.MinValue;
             int pend = Tr.Left(store) == "" ? 0 : 1;
             if (pend == 0) { trNote = "todas las noticias ya están traducidas"; UpdateStatus(null); return; }
@@ -2356,7 +2507,7 @@ namespace NoticiasTech
         void StartTranslate()
         {
             if (!cfg.Translate) { trNote = ""; UpdateStatus(null); return; }
-            if (Tr.Blocked) { string pend = Tr.Left(store); trNote = pend == "" ? "" : "sin traducir: " + pend + " (" + Tr.Note + ")"; UpdateStatus(null); return; }
+            if (Tr.Stopped) { string pend = Tr.Left(store); trNote = pend == "" ? "" : "sin traducir: " + pend + " (" + Tr.Note + ")"; UpdateStatus(null); return; }
             DateTime last = DateTime.MinValue;
             Tr.Start(store,
                 delegate
@@ -2420,6 +2571,7 @@ namespace NoticiasTech
                 StartTranslate();
             };
             gearMenu.Items.Add(miTr);
+            gearMenu.Items.Add("Traductor de Azure (clave propia)…", null, delegate { ShowAzure(); });
             gearMenu.Items.Add(new ToolStripSeparator());
             gearMenu.Items.Add("Buscar actualización de la app", null, delegate { StartUpdateCheck(true); });
             gearMenu.Items.Add("Acerca de", null, delegate
@@ -2475,6 +2627,72 @@ namespace NoticiasTech
             {
                 f.ShowDialog(this);
                 if (f.Changed) { Store.SaveCfg(cfg); StartRefresh(); }
+            }
+        }
+
+        // Ventana para pegar la clave propia del traductor de Azure. La clave no sale de este equipo salvo hacia Azure.
+        void ShowAzure()
+        {
+            using (Form f = new Form())
+            {
+                f.Text = "Traductor de Azure (clave propia)";
+                f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false; f.ShowInTaskbar = false;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.Font = SystemFonts.MessageBoxFont;
+                f.AutoScaleDimensions = new SizeF(96F, 96F); f.AutoScaleMode = AutoScaleMode.Dpi;
+                f.ClientSize = new Size(540, 330);
+
+                Label info = new Label();
+                info.Text = "Con una clave del recurso «Translator» de Azure (plan gratuito F0, 2 millones de caracteres al mes) la app traduce sin depender del servicio gratuito de Google.\r\n\r\n" +
+                    "En portal.azure.com abre tu recurso Translator, entra en «Claves y punto de conexión» y copia aquí la CLAVE 1 y la Ubicación/Región. La clave se guarda cifrada solo en este equipo.";
+                info.SetBounds(16, 14, 508, 110);
+                Label l1 = new Label(); l1.Text = "Clave:"; l1.SetBounds(16, 134, 80, 20);
+                TextBox key = new TextBox(); key.SetBounds(100, 131, 424, 24); key.UseSystemPasswordChar = true; key.Text = Az.Key;
+                Label l2 = new Label(); l2.Text = "Región:"; l2.SetBounds(16, 168, 80, 20);
+                TextBox reg = new TextBox(); reg.SetBounds(100, 165, 200, 24); reg.Text = Az.Region.Length > 0 ? Az.Region : "global";
+                Label hint = new Label(); hint.Text = "por ejemplo: global, eastus, brazilsouth"; hint.ForeColor = SystemColors.GrayText; hint.SetBounds(308, 168, 220, 20);
+                Label state = new Label(); state.SetBounds(16, 204, 508, 64);
+                state.Text = Az.Key.Length == 0 ? "Sin clave: se usa el traductor gratuito de Google."
+                    : "Clave guardada. Usado este mes: " + Az.Used().ToString("N0") + " de " + Az.MonthMax.ToString("N0") + " caracteres." + (Az.Bad ? "\r\nAzure rechazó esta clave la última vez." : "");
+                Button ok = new Button(); ok.Text = "Probar y guardar"; ok.SetBounds(16, 284, 150, 30);
+                Button del = new Button(); del.Text = "Quitar clave"; del.SetBounds(176, 284, 120, 30); del.Enabled = Az.Key.Length > 0;
+                Button cancel = new Button(); cancel.Text = "Cerrar"; cancel.SetBounds(424, 284, 100, 30); cancel.DialogResult = DialogResult.Cancel;
+                f.Controls.AddRange(new Control[] { info, l1, key, l2, reg, hint, state, ok, del, cancel });
+                f.AcceptButton = ok; f.CancelButton = cancel;
+
+                ok.Click += delegate
+                {
+                    string k = key.Text.Trim(), r = reg.Text.Trim();
+                    if (k.Length == 0) { state.Text = "Pega primero la clave."; return; }
+                    f.Cursor = Cursors.WaitCursor; state.Text = "Probando la clave con Azure…"; state.Refresh();
+                    try
+                    {
+                        List<string> probe = new List<string>(); probe.Add("Hello, world");
+                        string[] res = Az.Call(probe, k, r);
+                        cfg.AzKey = Az.Protect(k); cfg.AzRegion = r; Store.SaveCfg(cfg);
+                        Az.Key = k; Az.Region = r; Az.Bad = false; Az.PausedUntil = 0;
+                        f.Cursor = Cursors.Default;
+                        MessageBox.Show(f, "La clave funciona (prueba: «" + res[0] + "»).\r\nDesde ahora las noticias se traducen con Azure.", "Traductor de Azure", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        f.DialogResult = DialogResult.OK;
+                    }
+                    catch (Exception ex)
+                    {
+                        f.Cursor = Cursors.Default;
+                        WebException we = ex as WebException;
+                        HttpWebResponse hr = we == null ? null : we.Response as HttpWebResponse;
+                        string why = hr == null ? null : Az.Explain((int)hr.StatusCode);
+                        state.Text = "No se guardó. " + (why ?? Net.Explain(ex)) + (hr != null ? " (HTTP " + (int)hr.StatusCode + ")" : "");
+                    }
+                };
+                del.Click += delegate
+                {
+                    cfg.AzKey = ""; cfg.AzRegion = ""; Store.SaveCfg(cfg);
+                    Az.Key = ""; Az.Region = ""; Az.Bad = false;
+                    f.DialogResult = DialogResult.Abort;
+                };
+
+                DialogResult dr = f.ShowDialog(this);
+                if (dr == DialogResult.OK) { lastTrEnd = DateTime.MinValue; StartTranslate(); }
             }
         }
 
