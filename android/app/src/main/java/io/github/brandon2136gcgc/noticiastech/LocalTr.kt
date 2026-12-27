@@ -11,12 +11,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 // ---------------------------------------------------------------- traductor dentro del telefono (ML Kit)
 // Traduce en el propio telefono, sin limites y sin conexion. La primera vez descarga los modelos de idioma
-// (solo con wifi); mientras llegan, Repo sigue usando el traductor web.
+// (unos 30 MB, con wifi o con datos); mientras llegan, Repo sigue usando el traductor web.
 // Todo se llama desde hilos de fondo (Tasks.await no puede usarse en el hilo principal).
 object LocalTr {
     @Volatile private var ok = false
     private val downloading = AtomicBoolean(false)
     private var client: Translator? = null
+
+    /** Por que no se pudo preparar el traductor del telefono la ultima vez (null = sin fallo). */
+    @Volatile var lastError: String? = null
+
+    /** true si los modelos ya estan en el telefono y se traduce sin conexion. */
+    val isReady: Boolean get() = ok
 
     /** true mientras se bajan los modelos de idioma. */
     val isDownloading: Boolean get() = downloading.get()
@@ -39,22 +45,27 @@ object LocalTr {
         if (ok) return true
         if (downloading.get()) return false
         return try {
-            val task = translator().downloadModelIfNeeded(DownloadConditions.Builder().requireWifi().build())
+            val task = translator().downloadModelIfNeeded(DownloadConditions.Builder().build())
             downloading.set(true)
             task.addOnSuccessListener {
                 ok = true
+                lastError = null
                 downloading.set(false)
+                Repo.ensureTranslating()   // los modelos acaban de llegar: traducir ya, sin esperar a la proxima actualizacion
             }.addOnFailureListener {
+                lastError = it.message ?: it.javaClass.simpleName
                 downloading.set(false)
             }
             // Si los modelos ya estaban, termina enseguida; si no, sigue bajando en segundo plano
             Tasks.await(task, 8, TimeUnit.SECONDS)
             ok = true
+            lastError = null
             downloading.set(false)
             true
         } catch (e: java.util.concurrent.TimeoutException) {
             false
         } catch (e: Throwable) {
+            lastError = (e.cause ?: e).message ?: e.javaClass.simpleName
             downloading.set(false)
             false
         }

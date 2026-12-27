@@ -1,5 +1,12 @@
 # Historial de versiones
 
+## v1.20 — 2026-12-27
+- **Android: el traductor del teléfono ya no espera al wifi.** Los idiomas (unos 30 MB, una sola vez) se bajan también con datos móviles; antes, sin wifi, el teléfono se quedaba con el traductor web de Google, que es el que corta.
+- En cuanto terminan de bajar, la app traduce lo pendiente sin esperar a la siguiente actualización.
+- Si el traductor del teléfono no se puede preparar, la barra de estado dice el motivo. "Acerca de" muestra qué traductor se está usando y cuántos títulos y resúmenes faltan.
+- La barra de estado cuenta también los resúmenes sin traducir, no solo los títulos.
+- Windows: sin cambios de funcionamiento; solo sube de versión para coincidir.
+
 ## v1.19 — 2026-12-27
 - **Windows: traductor oficial de Azure con clave propia (opcional).** Google rechazó el traductor gratuito en esta red durante más de 2 horas y media (`traductor.log`, 15:18 a 17:50). En el menú, "Traductor de Azure (clave propia)…" permite pegar la clave y la región del recurso Translator; la app la prueba, la guarda cifrada para la cuenta de Windows (nunca en el repositorio) y desde entonces traduce con Azure.
 - Para no pasar del plan gratuito (2 millones de caracteres al mes) la app lleva su propia cuenta: los títulos se traducen siempre y los resúmenes se reparten por días. Lo que Azure no haga lo intenta Google con su cupo por hora.

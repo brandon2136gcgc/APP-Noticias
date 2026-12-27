@@ -302,9 +302,21 @@ object Repo {
     /** Motivo por el que quedan noticias sin traducir, si se conoce. */
     fun trNote(): String? {
         val until = trBlockedUntil
-        if (LocalTr.isDownloading) return "bajando el traductor del teléfono, necesita wifi"
+        if (LocalTr.isDownloading) return "bajando el traductor del teléfono, unos 30 MB"
+        if (LocalTr.isReady) return trError
+        val local = LocalTr.lastError
+        if (local != null) return "no se pudo preparar el traductor del teléfono: $local"
         if (System.currentTimeMillis() < until) return blockMsg(until)
         return trError
+
+    /** Estado del traductor en palabras, para "Acerca de". */
+    fun trState(): String = when {
+        !translate -> "apagado"
+        LocalTr.isReady -> "del teléfono, listo (sin conexión y sin límites)"
+        LocalTr.isDownloading -> "bajando los idiomas al teléfono (unos 30 MB); mientras tanto, traductor web"
+        LocalTr.lastError != null -> "el del teléfono no se pudo preparar (" + LocalTr.lastError + "); se usa el traductor web"
+        else -> "aún no se ha preparado el del teléfono"
+    }
     }
 
     private fun trBlocked() {
@@ -432,6 +444,7 @@ object Repo {
             } catch (e: Throwable) {
                 // el traductor del telefono fallo: esta vez se usa el web
                 local = false
+                LocalTr.lastError = (e.cause ?: e).message ?: e.javaClass.simpleName
                 LocalTr.reset()
             }
             if (!local && System.currentTimeMillis() >= trBlockedUntil) {
