@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.17 — 2026-12-27
+- **Noticias sin imagen:** en lugar del recuadro gris con dos letras, ahora se muestra un recuadro con el color de la sección y el nombre completo de la fuente (Windows y Android).
+- Phoronix seguirá sin imagen: su web rechaza a la app con un filtro anti-bots y no se esquiva.
+- Interno: con la variable `NOTICIASTECH_DATOS` la copia de prueba puede abrirse junto a la app instalada.
+
 ## v1.16 — 2026-12-19
 - **Las apps guardan las noticias de los últimos 5 días** (antes 7) y van borrando solas las más antiguas, en Windows y en Android.
 

@@ -70,6 +70,16 @@ class MainActivity : Activity() {
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density + 0.5f).toInt()
 
+    /** Mezcla dos colores: t = 0 da a, t = 1 da b. */
+    private fun mix(a: Int, b: Int, t: Float): Int {
+        fun ch(shift: Int): Int {
+            val x = (a shr shift) and 0xFF
+            val y = (b shr shift) and 0xFF
+            return (x + (y - x) * t).toInt().coerceIn(0, 255)
+        }
+        return (0xFF shl 24) or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
+    }
+
     private fun round(color: Int, radius: Int, stroke: Int = 0): GradientDrawable {
         val g = GradientDrawable()
         g.setColor(color)
@@ -601,7 +611,10 @@ class MainActivity : Activity() {
             val thumb = FrameLayout(this@MainActivity)
             thumb.background = round(Col.SIDE, 8)
             thumb.clipToOutline = true
-            val initials = label("", 18f, Col.FAINT, true)
+            val initials = label("", 12f, Col.FAINT, true)
+            initials.maxLines = 3
+            initials.ellipsize = android.text.TextUtils.TruncateAt.END
+            initials.setPadding(dp(6), dp(4), dp(6), dp(4))
             initials.gravity = Gravity.CENTER
             thumb.addView(initials, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             val image = ImageView(this@MainActivity)
@@ -668,8 +681,11 @@ class MainActivity : Activity() {
             h.summary.visibility = if (sum.isEmpty()) View.GONE else View.VISIBLE
             h.summary.setTextColor(if (read) Col.FAINT else Col.DIM)
             h.mark.background = if (isNew) round(Cats.color(Cats.NUEVAS), 2) else null
-            h.initials.text = initials(a.src)
-            h.initials.setTextColor((cc and 0x00FFFFFF) or 0x99000000.toInt())
+            // Sin imagen: recuadro con el color de la seccion y el nombre de la fuente (pedido del usuario)
+            h.initials.text = a.src
+            h.initials.setTextColor(mix(cc, 0xFFFFFFFF.toInt(), 0.62f))
+            val ph = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(mix(Col.SIDE, cc, 0.40f), mix(Col.SIDE, cc, 0.12f)))
+            h.initials.background = ph
             Thumbs.loadFor(a, h.image, dp(104), dp(78))
 
             h.itemView.setOnClickListener {

@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.16")]
+[assembly: AssemblyFileVersion("1.17")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -1932,9 +1932,21 @@ namespace NoticiasTech
                         }
                         else
                         {
-                            using (SolidBrush b = new SolidBrush(Color.FromArgb(255, cc.R / 5 + 14, cc.G / 5 + 16, cc.B / 5 + 20))) g.FillPath(b, tp);
-                            TextRenderer.DrawText(g, Initials(a.Src), UI.FBrand, tr, Color.FromArgb(255, cc.R / 2 + 30, cc.G / 2 + 30, cc.B / 2 + 30),
-                                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
+                            // Sin imagen: recuadro con el color de la seccion y el nombre de la fuente (pedido del usuario)
+                            using (LinearGradientBrush b = new LinearGradientBrush(new Rectangle(tr.X, tr.Y - 1, tr.Width, tr.Height + 2),
+                                Color.FromArgb(255, cc.R * 38 / 100 + 14, cc.G * 38 / 100 + 16, cc.B * 38 / 100 + 20),
+                                Color.FromArgb(255, cc.R * 14 / 100 + 14, cc.G * 14 / 100 + 16, cc.B * 14 / 100 + 20), LinearGradientMode.ForwardDiagonal))
+                                g.FillPath(b, tp);
+                            Region oldp = g.Clip;
+                            g.SetClip(tp, CombineMode.Intersect);
+                            using (SolidBrush b = new SolidBrush(cc)) g.FillRectangle(b, tr.X, tr.Bottom - UI.Z(4), tr.Width, UI.Z(4));
+                            g.Clip = oldp;
+                            TextFormatFlags pf = TextFormatFlags.HorizontalCenter | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis;
+                            int pw = tr.Width - UI.Z(16);
+                            Size ps = TextRenderer.MeasureText(g, a.Src, UI.FTitle, new Size(pw, tr.Height), pf);
+                            int ph = Math.Min(ps.Height, tr.Height - UI.Z(18));
+                            TextRenderer.DrawText(g, a.Src, UI.FTitle, new Rectangle(tr.X + UI.Z(8), tr.Y + (tr.Height - UI.Z(4) - ph) / 2, pw, ph),
+                                Color.FromArgb(255, cc.R / 3 + 170, cc.G / 3 + 170, cc.B / 3 + 170), pf);
                         }
                     }
                     x = tr.Right + UI.Z(14);
@@ -2811,7 +2823,9 @@ namespace NoticiasTech
             }
 
             bool created;
-            using (EventWaitHandle ev = new EventWaitHandle(false, EventResetMode.AutoReset, "NoticiasTech_Mostrar_v1", out created))
+            // con carpeta de datos de prueba no cuenta como la misma app: no molesta a la que el usuario tiene abierta
+            string evName = "NoticiasTech_Mostrar_v1" + (string.IsNullOrEmpty(Environment.GetEnvironmentVariable("NOTICIASTECH_DATOS")) ? "" : "_prueba");
+            using (EventWaitHandle ev = new EventWaitHandle(false, EventResetMode.AutoReset, evName, out created))
             {
                 if (!created) { ev.Set(); return 0; }   // ya esta abierta: traerla al frente
 
