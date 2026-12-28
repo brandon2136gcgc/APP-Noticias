@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v1.25 — 2026-12-27
+- Android: se quita "Marcar todas como leídas" del menú; lo hace el botón de doble visto de la barra superior.
+- Windows: sin cambios de funcionamiento; solo sube de versión para coincidir.
+
 ## v1.24 — 2026-12-27
 - Android: se quita "Traducir ahora" del menú; lo hace el botón "Traducir" de la barra superior.
 - Windows: sin cambios de funcionamiento; solo sube de versión para coincidir.
