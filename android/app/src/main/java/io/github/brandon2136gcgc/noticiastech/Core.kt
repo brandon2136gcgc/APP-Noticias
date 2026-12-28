@@ -22,14 +22,16 @@ object Cats {
     const val SEG = "Seguridad"
     const val OFICIAL = "Oficial"
     const val GEN = "General"
+    const val TV = "TV y audio"
     const val TODAS = "Todas"
     const val NUEVAS = "Nuevas"
-    val ALL: List<String> = listOf(GRATIS, JUEGOS, CEL, IA, HW, SW, SEG, OFICIAL, GEN)   // orden en que se muestran las secciones
+    val ALL: List<String> = listOf(GRATIS, JUEGOS, CEL, IA, TV, HW, SW, SEG, OFICIAL, GEN)   // orden en que se muestran las secciones
 
     fun color(c: String): Int = when (c) {
         IA -> 0xFFB48CFF.toInt()
         CEL -> 0xFF4DD4A8.toInt()
         HW -> 0xFFFFA94D.toInt()
+        TV -> 0xFFE599F7.toInt()
         SW -> 0xFF4DA3FF.toInt()
         JUEGOS -> 0xFFFF6FA5.toInt()
         GRATIS -> 0xFF8CE04A.toInt()
@@ -191,12 +193,13 @@ object Txt {
 object Classifier {
     private fun r(words: String) = Regex("(?<![a-z0-9])(?:$words)(?![a-z0-9])")
 
-    private val cats = arrayOf(Cats.IA, Cats.CEL, Cats.HW, Cats.JUEGOS, Cats.SEG, Cats.SW)
+    private val cats = arrayOf(Cats.IA, Cats.CEL, Cats.HW, Cats.JUEGOS, Cats.TV, Cats.SEG, Cats.SW)
     private val rx = arrayOf(
         r("""ia|ai|a\.i\.|inteligencia artificial|artificial intelligence|chatgpt|openai|gpt-?\d[\w.]*|gpt|gemini|claude|anthropic|copilot|llms?|machine learning|deep learning|aprendizaje automatico|deepmind|midjourney|stable diffusion|grok|xai|deepseek|chatbots?|agentes? de ia|ai agents?|agentic|generativa|generative|redes? neuronal(?:es)?|neural networks?|perplexity|hugging face|agi|superinteligencia|superintelligence|modelos? de lenguaje|language models?|notebooklm|sora"""),
         r("""iphone|iphones|android|smartphones?|celular(?:es)?|movil(?:es)?|telefonos?|phones?|galaxy|pixel|xiaomi|redmi|oneplus|oppo|realme|huawei|motorola|nothing phone|snapdragon|mediatek|dimensity|exynos|ios \d+|one ui|hyperos|plegables?|foldables?|tablets?|ipad|smartwatch(?:es)?|apple watch|galaxy watch|5g|esim"""),
         r("""gpus?|cpus?|rtx|gtx|geforce|radeon|ryzen|intel|amd|nvidia|core ultra|tarjetas? graficas?|graphics cards?|procesador(?:es)?|processors?|placas? base|motherboards?|ssd|nvme|ddr[45]|ram|monitor(?:es)?|monitors|portatil(?:es)?|laptops?|pc|pcs|mini pc|fuente de alimentacion|psu|refrigeracion liquida|disipador|chipset|threadripper|epyc|xeon|tsmc|chips?|semiconductor(?:es)?|semiconductors|overclock(?:ing)?|benchmarks?|teclados?|keyboards?|perifericos|arrow lake|panther lake|nova lake|zen \d|am5|lga ?\d+|vram|hdd|disco duro"""),
         r("""videojuegos?|juegos?|games?|gaming|playstation|ps[456]|xbox|nintendo|switch 2|nintendo switch|steam|steam deck|epic games|gta|gta 6|zelda|mario|fortnite|minecraft|call of duty|esports|game pass|dlc|rpg|shooter|trailer|gameplay"""),
+        r("""oled|qled|qd-oled|mini-?led|micro-?led|televisor(?:es)?|television(?:es)?|smart tvs?|tvs?|teles?|soundbars?|barras? de sonido|parlantes?|altavoz|altavoces|speakers?|auriculares|audifonos|headphones?|earbuds|airpods|jbl|bose|sonos|sennheiser|harman kardon|marshall|dolby atmos|dolby vision|hdr10|subwoofers?|home cinema|home theater|cine en casa|proyector(?:es)?|projectors?|bravia|hisense|tcl|tocadiscos|turntables?|hi-fi|hifi|amplificador(?:es)?|av receivers?|8k|webos|tizen|google tv|roku|fire tv|chromecast|cancelacion de ruido|noise cancell?ing"""),
         r("""ciberseguridad|cybersecurity|malware|ransomware|phishing|vulnerabilidad(?:es)?|vulnerabilit(?:y|ies)|hackers?|hackeo|hackean|hacked|hacking|brecha|breach(?:es)?|zero-day|0-day|exploits?|cve-\d+-\d+|ciberataques?|cyberattacks?|estafas?|scams?|spyware|botnet|contrasenas?|passwords?|filtracion de datos|troyanos?|trojan|backdoor|patch tuesday|ciberdelincuentes|fraude|ddos"""),
         r("""windows|windows 1[01]|linux|ubuntu|debian|fedora|macos|chrome|firefox|edge|navegador(?:es)?|browsers?|apps?|aplicacion(?:es)?|whatsapp|telegram|instagram|tiktok|youtube|spotify|netflix|office|excel|kernel|open source|codigo abierto|software|drivers?|github|python|rust|javascript|programacion|developers?|desarrolladores|gnome|kde|wine|android studio|visual studio|vs code""")
     )

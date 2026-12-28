@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.20")]
+[assembly: AssemblyFileVersion("1.21")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -74,8 +74,8 @@ namespace NoticiasTech
     static class Cats
     {
         public const string IA = "IA", Cel = "Celulares", Hw = "Hardware PC", Sw = "Software",
-            Juegos = "Videojuegos", Gratis = "Juegos gratis", Seg = "Seguridad", Oficial = "Oficial", Gen = "General";
-        public static readonly string[] All = { Gratis, Juegos, Cel, IA, Hw, Sw, Seg, Oficial, Gen };   // orden en que se muestran las secciones
+            Juegos = "Videojuegos", Gratis = "Juegos gratis", Seg = "Seguridad", Oficial = "Oficial", Gen = "General", Tv = "TV y audio";
+        public static readonly string[] All = { Gratis, Juegos, Cel, IA, Tv, Hw, Sw, Seg, Oficial, Gen };   // orden en que se muestran las secciones
     }
 
     static class Paths
@@ -163,6 +163,16 @@ namespace NoticiasTech
             A(l, "TechCrunch (AI)", "https://techcrunch.com/category/artificial-intelligence/feed/", Cats.IA, "en");
             A(l, "Engadget", "https://www.engadget.com/rss.xml", Cats.Gen, "en");
             A(l, "WIRED", "https://www.wired.com/feed/rss", Cats.Gen, "en");
+            A(l, "Xataka Smart Home", "https://www.xatakahome.com/feedburner.xml", Cats.Tv, "es");
+            A(l, "AVPasión", "https://www.avpasion.com/feed/", Cats.Tv, "es");
+            A(l, "FlatpanelsHD", "https://www.flatpanelshd.com/rss/news.xml", Cats.Tv, "en");
+            A(l, "What Hi-Fi?", "https://www.whathifi.com/feeds.xml", Cats.Tv, "en");
+            A(l, "SoundGuys", "https://www.soundguys.com/feed/", Cats.Tv, "en");
+            A(l, "Digital Trends: cine en casa", "https://www.digitaltrends.com/home-theater/feed/", Cats.Tv, "en");
+            A(l, "TechRadar: televisores", "https://www.techradar.com/feeds/tag/televisions", Cats.Tv, "en");
+            A(l, "TechRadar: audio", "https://www.techradar.com/feeds/tag/audio", Cats.Tv, "en");
+            A(l, "eCoustics", "https://www.ecoustics.com/feed/", Cats.Tv, "en");
+            A(l, "OLED-Info", "https://www.oled-info.com/rss.xml", Cats.Tv, "en");
             A(l, "Tom's Hardware", "https://www.tomshardware.com/feeds/all", Cats.Hw, "en");
             A(l, "TechPowerUp", "https://www.techpowerup.com/rss/news", Cats.Hw, "en");
             A(l, "Wccftech", "https://wccftech.com/feed/", Cats.Hw, "en");
@@ -388,7 +398,7 @@ namespace NoticiasTech
     // ------------------------------------------------------------------ clasificador por palabras clave
     static class Classifier
     {
-        static readonly string[] cats = { Cats.IA, Cats.Cel, Cats.Hw, Cats.Juegos, Cats.Seg, Cats.Sw };
+        static readonly string[] cats = { Cats.IA, Cats.Cel, Cats.Hw, Cats.Juegos, Cats.Tv, Cats.Seg, Cats.Sw };
         static readonly Regex[] rx;
 
         static Regex R(string words)
@@ -403,6 +413,7 @@ namespace NoticiasTech
                 R(@"iphone|iphones|android|smartphones?|celular(?:es)?|movil(?:es)?|telefonos?|phones?|galaxy|pixel|xiaomi|redmi|oneplus|oppo|realme|huawei|motorola|nothing phone|snapdragon|mediatek|dimensity|exynos|ios \d+|one ui|hyperos|plegables?|foldables?|tablets?|ipad|smartwatch(?:es)?|apple watch|galaxy watch|5g|esim"),
                 R(@"gpus?|cpus?|rtx|gtx|geforce|radeon|ryzen|intel|amd|nvidia|core ultra|tarjetas? graficas?|graphics cards?|procesador(?:es)?|processors?|placas? base|motherboards?|ssd|nvme|ddr[45]|ram|monitor(?:es)?|monitors|portatil(?:es)?|laptops?|pc|pcs|mini pc|fuente de alimentacion|psu|refrigeracion liquida|disipador|chipset|threadripper|epyc|xeon|tsmc|chips?|semiconductor(?:es)?|semiconductors|overclock(?:ing)?|benchmarks?|teclados?|keyboards?|perifericos|arrow lake|panther lake|nova lake|zen \d|am5|lga ?\d+|vram|hdd|disco duro"),
                 R(@"videojuegos?|juegos?|games?|gaming|playstation|ps[456]|xbox|nintendo|switch 2|nintendo switch|steam|steam deck|epic games|gta|gta 6|zelda|mario|fortnite|minecraft|call of duty|esports|game pass|dlc|rpg|shooter|trailer|gameplay"),
+                R(@"oled|qled|qd-oled|mini-?led|micro-?led|televisor(?:es)?|television(?:es)?|smart tvs?|tvs?|teles?|soundbars?|barras? de sonido|parlantes?|altavoz|altavoces|speakers?|auriculares|audifonos|headphones?|earbuds|airpods|jbl|bose|sonos|sennheiser|harman kardon|marshall|dolby atmos|dolby vision|hdr10|subwoofers?|home cinema|home theater|cine en casa|proyector(?:es)?|projectors?|bravia|hisense|tcl|tocadiscos|turntables?|hi-fi|hifi|amplificador(?:es)?|av receivers?|8k|webos|tizen|google tv|roku|fire tv|chromecast|cancelacion de ruido|noise cancell?ing"),
                 R(@"ciberseguridad|cybersecurity|malware|ransomware|phishing|vulnerabilidad(?:es)?|vulnerabilit(?:y|ies)|hackers?|hackeo|hackean|hacked|hacking|brecha|breach(?:es)?|zero-day|0-day|exploits?|cve-\d+-\d+|ciberataques?|cyberattacks?|estafas?|scams?|spyware|botnet|contrasenas?|passwords?|filtracion de datos|troyanos?|trojan|backdoor|patch tuesday|ciberdelincuentes|fraude|ddos"),
                 R(@"windows|windows 1[01]|linux|ubuntu|debian|fedora|macos|chrome|firefox|edge|navegador(?:es)?|browsers?|apps?|aplicacion(?:es)?|whatsapp|telegram|instagram|tiktok|youtube|spotify|netflix|office|excel|kernel|open source|codigo abierto|software|drivers?|github|python|rust|javascript|programacion|developers?|desarrolladores|gnome|kde|wine|android studio|visual studio|vs code")
             };
@@ -1513,6 +1524,7 @@ namespace NoticiasTech
                 case Cats.IA: return Hex(0xB48CFF);
                 case Cats.Cel: return Hex(0x4DD4A8);
                 case Cats.Hw: return Hex(0xFFA94D);
+                case Cats.Tv: return Hex(0xE599F7);
                 case Cats.Sw: return Hex(0x4DA3FF);
                 case Cats.Juegos: return Hex(0xFF6FA5);
                 case Cats.Gratis: return Hex(0x8CE04A);
@@ -2571,7 +2583,6 @@ namespace NoticiasTech
                 StartTranslate();
             };
             gearMenu.Items.Add(miTr);
-            gearMenu.Items.Add("Traductor de Azure (clave propia)…", null, delegate { ShowAzure(); });
             gearMenu.Items.Add(new ToolStripSeparator());
             gearMenu.Items.Add("Buscar actualización de la app", null, delegate { StartUpdateCheck(true); });
             gearMenu.Items.Add("Acerca de", null, delegate
@@ -2627,72 +2638,6 @@ namespace NoticiasTech
             {
                 f.ShowDialog(this);
                 if (f.Changed) { Store.SaveCfg(cfg); StartRefresh(); }
-            }
-        }
-
-        // Ventana para pegar la clave propia del traductor de Azure. La clave no sale de este equipo salvo hacia Azure.
-        void ShowAzure()
-        {
-            using (Form f = new Form())
-            {
-                f.Text = "Traductor de Azure (clave propia)";
-                f.FormBorderStyle = FormBorderStyle.FixedDialog; f.MaximizeBox = false; f.MinimizeBox = false; f.ShowInTaskbar = false;
-                f.StartPosition = FormStartPosition.CenterParent;
-                f.Font = SystemFonts.MessageBoxFont;
-                f.AutoScaleDimensions = new SizeF(96F, 96F); f.AutoScaleMode = AutoScaleMode.Dpi;
-                f.ClientSize = new Size(540, 330);
-
-                Label info = new Label();
-                info.Text = "Con una clave del recurso «Translator» de Azure (plan gratuito F0, 2 millones de caracteres al mes) la app traduce sin depender del servicio gratuito de Google.\r\n\r\n" +
-                    "En portal.azure.com abre tu recurso Translator, entra en «Claves y punto de conexión» y copia aquí la CLAVE 1 y la Ubicación/Región. La clave se guarda cifrada solo en este equipo.";
-                info.SetBounds(16, 14, 508, 110);
-                Label l1 = new Label(); l1.Text = "Clave:"; l1.SetBounds(16, 134, 80, 20);
-                TextBox key = new TextBox(); key.SetBounds(100, 131, 424, 24); key.UseSystemPasswordChar = true; key.Text = Az.Key;
-                Label l2 = new Label(); l2.Text = "Región:"; l2.SetBounds(16, 168, 80, 20);
-                TextBox reg = new TextBox(); reg.SetBounds(100, 165, 200, 24); reg.Text = Az.Region.Length > 0 ? Az.Region : "global";
-                Label hint = new Label(); hint.Text = "por ejemplo: global, eastus, brazilsouth"; hint.ForeColor = SystemColors.GrayText; hint.SetBounds(308, 168, 220, 20);
-                Label state = new Label(); state.SetBounds(16, 204, 508, 64);
-                state.Text = Az.Key.Length == 0 ? "Sin clave: se usa el traductor gratuito de Google."
-                    : "Clave guardada. Usado este mes: " + Az.Used().ToString("N0") + " de " + Az.MonthMax.ToString("N0") + " caracteres." + (Az.Bad ? "\r\nAzure rechazó esta clave la última vez." : "");
-                Button ok = new Button(); ok.Text = "Probar y guardar"; ok.SetBounds(16, 284, 150, 30);
-                Button del = new Button(); del.Text = "Quitar clave"; del.SetBounds(176, 284, 120, 30); del.Enabled = Az.Key.Length > 0;
-                Button cancel = new Button(); cancel.Text = "Cerrar"; cancel.SetBounds(424, 284, 100, 30); cancel.DialogResult = DialogResult.Cancel;
-                f.Controls.AddRange(new Control[] { info, l1, key, l2, reg, hint, state, ok, del, cancel });
-                f.AcceptButton = ok; f.CancelButton = cancel;
-
-                ok.Click += delegate
-                {
-                    string k = key.Text.Trim(), r = reg.Text.Trim();
-                    if (k.Length == 0) { state.Text = "Pega primero la clave."; return; }
-                    f.Cursor = Cursors.WaitCursor; state.Text = "Probando la clave con Azure…"; state.Refresh();
-                    try
-                    {
-                        List<string> probe = new List<string>(); probe.Add("Hello, world");
-                        string[] res = Az.Call(probe, k, r);
-                        cfg.AzKey = Az.Protect(k); cfg.AzRegion = r; Store.SaveCfg(cfg);
-                        Az.Key = k; Az.Region = r; Az.Bad = false; Az.PausedUntil = 0;
-                        f.Cursor = Cursors.Default;
-                        MessageBox.Show(f, "La clave funciona (prueba: «" + res[0] + "»).\r\nDesde ahora las noticias se traducen con Azure.", "Traductor de Azure", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                        f.DialogResult = DialogResult.OK;
-                    }
-                    catch (Exception ex)
-                    {
-                        f.Cursor = Cursors.Default;
-                        WebException we = ex as WebException;
-                        HttpWebResponse hr = we == null ? null : we.Response as HttpWebResponse;
-                        string why = hr == null ? null : Az.Explain((int)hr.StatusCode);
-                        state.Text = "No se guardó. " + (why ?? Net.Explain(ex)) + (hr != null ? " (HTTP " + (int)hr.StatusCode + ")" : "");
-                    }
-                };
-                del.Click += delegate
-                {
-                    cfg.AzKey = ""; cfg.AzRegion = ""; Store.SaveCfg(cfg);
-                    Az.Key = ""; Az.Region = ""; Az.Bad = false;
-                    f.DialogResult = DialogResult.Abort;
-                };
-
-                DialogResult dr = f.ShowDialog(this);
-                if (dr == DialogResult.OK) { lastTrEnd = DateTime.MinValue; StartTranslate(); }
             }
         }
 

@@ -1,5 +1,10 @@
 # Historial de versiones
 
+## v1.21 — 2026-12-27
+- **Sección nueva "TV y audio"** (después de IA) en Windows y Android: televisores OLED/QLED, barras de sonido, parlantes, audífonos, proyectores y cine en casa. Las noticias de las demás fuentes que traten de eso también caen ahí.
+- 10 fuentes nuevas, comprobadas: Xataka Smart Home y AVPasión (español); FlatpanelsHD, What Hi-Fi?, SoundGuys, Digital Trends (cine en casa), TechRadar (televisores y audio), eCoustics y OLED-Info (inglés).
+- Windows: se quita del menú la opción "Traductor de Azure".
+
 ## v1.20 — 2026-12-27
 - **Android: el traductor del teléfono ya no espera al wifi.** Los idiomas (unos 30 MB, una sola vez) se bajan también con datos móviles; antes, sin wifi, el teléfono se quedaba con el traductor web de Google, que es el que corta.
 - En cuanto terminan de bajar, la app traduce lo pendiente sin esperar a la siguiente actualización.
