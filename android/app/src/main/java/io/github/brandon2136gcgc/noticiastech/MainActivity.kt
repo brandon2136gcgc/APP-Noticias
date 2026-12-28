@@ -300,7 +300,6 @@ class MainActivity : Activity() {
         m.menu.add(0, 4, 0, "Avisar de noticias nuevas").setCheckable(true).setChecked(Repo.notifyNews)
         m.menu.add(0, 5, 0, "Buscar novedades cada…")
         m.menu.add(0, 6, 0, "Fuentes de noticias…")
-        m.menu.add(0, 7, 0, "Marcar todo como visto")
         m.menu.add(0, 9, 0, "Buscar actualización de la app")
         m.menu.add(0, 8, 0, "Acerca de")
         m.setOnMenuItemClickListener { item ->
@@ -326,10 +325,6 @@ class MainActivity : Activity() {
                     }
                 }
                 6 -> showSources()
-                7 -> {
-                    Repo.markSeen(System.currentTimeMillis())
-                    rebuild(true)
-                }
                 8 -> about()
                 9 -> checkUpdate(true)
             }
