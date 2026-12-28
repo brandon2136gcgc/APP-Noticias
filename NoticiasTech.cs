@@ -24,7 +24,7 @@ using Microsoft.Win32;
 [assembly: AssemblyProduct("Noticias Tech")]
 [assembly: AssemblyDescription("Noticias de tecnologia de muchas fuentes en un solo lugar")]
 // La version se sube SOLO aqui (Publicar.ps1 la lee de esta linea)
-[assembly: AssemblyFileVersion("1.21")]
+[assembly: AssemblyFileVersion("1.22")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
 namespace NoticiasTech
@@ -118,12 +118,10 @@ namespace NoticiasTech
             A(l, "HardZone", "https://hardzone.es/feed/", Cats.Hw, "es");
             A(l, "Profesional Review", "https://www.profesionalreview.com/feed/", Cats.Hw, "es");
             A(l, "MuyComputer", "https://www.muycomputer.com/feed/", Cats.Gen, "es");
-            A(l, "MuySeguridad", "https://www.muyseguridad.net/feed/", Cats.Seg, "es");
             A(l, "MuyLinux", "https://www.muylinux.com/feed/", Cats.Sw, "es");
             A(l, "Andro4all", "https://andro4all.com/feed", Cats.Cel, "es");
             A(l, "Computer Hoy", "https://computerhoy.20minutos.es/rss", Cats.Gen, "es");
             A(l, "WWWhat's new", "https://wwwhatsnew.com/feed/", Cats.Gen, "es");
-            A(l, "FayerWayer", "https://www.fayerwayer.com/arc/outboundfeeds/rss/?outputType=xml", Cats.Gen, "es");
             A(l, "Enter.co", "https://www.enter.co/feed/", Cats.Gen, "es");
             A(l, "ADSLZone", "https://www.adslzone.net/feed/", Cats.Gen, "es");
             A(l, "RedesZone", "https://www.redeszone.net/feed/", Cats.Seg, "es");
@@ -148,7 +146,6 @@ namespace NoticiasTech
             A(l, "WIRED en español", "https://es.wired.com/feed/rss", Cats.Gen, "es");
             A(l, "Gizmodo en español", "https://es.gizmodo.com/rss", Cats.Gen, "es");
             A(l, "Xataka (IA)", "https://www.xataka.com/categoria/robotica-e-ia/rss2.xml", Cats.IA, "es");
-            A(l, "La Vanguardia Tecnología", "https://www.lavanguardia.com/rss/tecnologia.xml", Cats.Gen, "es");
             A(l, "20minutos Tecnología", "https://www.20minutos.es/rss/tecnologia/", Cats.Gen, "es");
             A(l, "Tecnología (El Tiempo)", "https://www.eltiempo.com/rss/tecnosfera.xml", Cats.Gen, "es");
             A(l, "DPL News", "https://dplnews.com/feed/", Cats.Gen, "es");
@@ -157,10 +154,8 @@ namespace NoticiasTech
             A(l, "Tecnología (Infobae)", "https://www.infobae.com/arc/outboundfeeds/rss/category/tecno/?outputType=xml", Cats.Gen, "es");
             // ---- Ingles
             A(l, "The Verge", "https://www.theverge.com/rss/index.xml", Cats.Gen, "en");
-            A(l, "The Verge (AI)", "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml", Cats.IA, "en");
             A(l, "Ars Technica", "https://feeds.arstechnica.com/arstechnica/index", Cats.Gen, "en");
             A(l, "TechCrunch", "https://techcrunch.com/feed/", Cats.Gen, "en");
-            A(l, "TechCrunch (AI)", "https://techcrunch.com/category/artificial-intelligence/feed/", Cats.IA, "en");
             A(l, "Engadget", "https://www.engadget.com/rss.xml", Cats.Gen, "en");
             A(l, "WIRED", "https://www.wired.com/feed/rss", Cats.Gen, "en");
             A(l, "Xataka Smart Home", "https://www.xatakahome.com/feedburner.xml", Cats.Tv, "es");
@@ -179,7 +174,6 @@ namespace NoticiasTech
             A(l, "KitGuru", "https://www.kitguru.net/feed/", Cats.Hw, "en");
             A(l, "NotebookCheck", "https://www.notebookcheck.net/News.152.100.html", Cats.Hw, "en");
             A(l, "PC Gamer", "https://www.pcgamer.com/rss/", Cats.Juegos, "en");
-            A(l, "GSMArena", "https://www.gsmarena.com/rss-news-reviews.php3", Cats.Cel, "en");
             A(l, "Android Authority", "https://www.androidauthority.com/feed/", Cats.Cel, "en");
             A(l, "Android Police", "https://www.androidpolice.com/feed/", Cats.Cel, "en");
             A(l, "9to5Google", "https://9to5google.com/feed/", Cats.Cel, "en");
@@ -197,9 +191,7 @@ namespace NoticiasTech
             A(l, "Windows Central", "https://www.windowscentral.com/feeds/all", Cats.Sw, "en");
             A(l, "Neowin", "https://www.neowin.net/news/rss/", Cats.Sw, "en");
             A(l, "Phoronix", "https://www.phoronix.com/rss.php", Cats.Sw, "en");
-            A(l, "OMG! Ubuntu", "https://www.omgubuntu.co.uk/feed", Cats.Sw, "en");
             A(l, "How-To Geek", "https://www.howtogeek.com/feed/", Cats.Sw, "en");
-            A(l, "Hacker News", "https://hnrss.org/frontpage", Cats.Gen, "en");
             A(l, "Slashdot", "https://rss.slashdot.org/Slashdot/slashdotMain", Cats.Gen, "en");
             A(l, "MIT Technology Review", "https://www.technologyreview.com/feed/", Cats.Gen, "en");
             A(l, "The Decoder", "https://the-decoder.com/feed/", Cats.IA, "en");
@@ -211,12 +203,10 @@ namespace NoticiasTech
             A(l, "MarkTechPost", "https://www.marktechpost.com/feed/", Cats.IA, "en");
             A(l, "Simon Willison", "https://simonwillison.net/atom/everything/", Cats.IA, "en");
             A(l, "IGN", "https://feeds.feedburner.com/ign/all", Cats.Juegos, "en");
-            A(l, "Steam (noticias)", "https://store.steampowered.com/feeds/news.xml", Cats.Juegos, "en");
             A(l, "PlayStation Blog", "https://blog.playstation.com/feed/", Cats.Juegos, "en");
             A(l, "Xbox Wire", "https://news.xbox.com/en-us/feed/", Cats.Juegos, "en");
             A(l, "Eurogamer", "https://www.eurogamer.net/feed", Cats.Juegos, "en");
             A(l, "CNET", "https://www.cnet.com/rss/news/", Cats.Gen, "en");
-            A(l, "ZDNet", "https://www.zdnet.com/news/rss.xml", Cats.Gen, "en");
             A(l, "Digital Trends", "https://www.digitaltrends.com/feed/", Cats.Gen, "en");
             // Fuentes oficiales de fabricantes: sus noticias van siempre a la seccion "Oficial"
             A(l, "Samsung Newsroom Colombia", "https://news.samsung.com/co/feed", Cats.Oficial, "es");
@@ -246,14 +236,9 @@ namespace NoticiasTech
             A(l, "SpaceX y Starlink (Teslarati)", "https://www.teslarati.com/category/news/spacex/feed/", Cats.Gen, "en");
             A(l, "Space.com", "https://www.space.com/feeds/all", Cats.Gen, "en");
             A(l, "SpaceNews", "https://spacenews.com/feed/", Cats.Gen, "en");
-            A(l, "Ars Technica (espacio)", "https://arstechnica.com/space/feed/", Cats.Gen, "en");
             A(l, "Electrek", "https://electrek.co/feed/", Cats.Gen, "en");
             A(l, "BBC Mundo Tecnología", "https://feeds.bbci.co.uk/mundo/temas/tecnologia/rss.xml", Cats.Gen, "es");
             A(l, "BBC Technology", "https://feeds.bbci.co.uk/news/technology/rss.xml", Cats.Gen, "en");
-            A(l, "The New York Times (Technology)", "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml", Cats.Gen, "en");
-            A(l, "CNBC Technology", "https://www.cnbc.com/id/19854910/device/rss/rss.html", Cats.Gen, "en");
-            A(l, "Forbes Innovation", "https://www.forbes.com/innovation/feed/", Cats.Gen, "en");
-            A(l, "Mashable (Tech)", "https://mashable.com/feeds/rss/tech", Cats.Gen, "en");
             A(l, "MakeUseOf", "https://www.makeuseof.com/feed/", Cats.Sw, "en");
             return l;
         }

@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v1.22 — 2026-12-27
+- **Se quitan 15 fuentes** (Windows y Android) tras revisar las 142: no entregaban nada o fallaban (FayerWayer, MuySeguridad, GSMArena, Hacker News), repetían a otra fuente (The Verge AI, TechCrunch AI, Ars Technica espacio), publicaban 1 o 2 noticias en 5 días (La Vanguardia Tecnología, ZDNet, Steam noticias, OMG! Ubuntu) o eran generalistas en inglés (Forbes Innovation, CNBC Technology, Mashable Tech, The New York Times Technology).
+- Se conserva SpaceX y Starlink (Teslarati) a pedido, aunque publique poco.
+
 ## v1.21 — 2026-12-27
 - **Sección nueva "TV y audio"** (después de IA) en Windows y Android: televisores OLED/QLED, barras de sonido, parlantes, audífonos, proyectores y cine en casa. Las noticias de las demás fuentes que traten de eso también caen ahí.
 - 10 fuentes nuevas, comprobadas: Xataka Smart Home y AVPasión (español); FlatpanelsHD, What Hi-Fi?, SoundGuys, Digital Trends (cine en casa), TechRadar (televisores y audio), eCoustics y OLED-Info (inglés).
