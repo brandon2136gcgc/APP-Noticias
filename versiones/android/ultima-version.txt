@@ -1,3 +1,3 @@
-version=1.24
-file=NoticiasTech-v1.24.apk
-sha256=c01df88d65b8bfba50c8068059be443038c5aa4173077672964e391839499f1d
+version=1.25
+file=NoticiasTech-v1.25.apk
+sha256=ac799298a51bc25d7adbea628ae994dc1a60f69a5eac5daa3f472534c749ab49
