@@ -178,7 +178,7 @@ class MainActivity : Activity() {
         bar.addView(title, tlp)
         bar.addView(iconButton(android.R.drawable.ic_menu_search, "Buscar") { toggleSearch() })
         bar.addView(iconButton(R.drawable.ic_done_all, "Marcar todas como leídas") { markAllRead() })
-        bar.addView(iconButton(android.R.drawable.ic_menu_rotate, "Actualizar") { startRefresh() })
+        bar.addView(iconButton(R.drawable.ic_translate, "Traducir") { translateNow() })
         val more = iconButton(android.R.drawable.ic_menu_more, "Opciones") { }
         more.setOnClickListener { showMenu(more) }
         bar.addView(more)
@@ -272,6 +272,13 @@ class MainActivity : Activity() {
         return b
     }
 
+    // Boton "Traducir": olvida las esperas y traduce ya lo que este en ingles
+    private fun translateNow() {
+        val n = Repo.forceTranslate()
+        Toast.makeText(this, if (n == 0) "Todas las noticias ya están traducidas" else "Traduciendo $n textos…", Toast.LENGTH_SHORT).show()
+        rebuild(true)
+    }
+
     private fun toggleSearch() {
         val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         if (searchBox.visibility == View.VISIBLE) {
@@ -328,11 +335,7 @@ class MainActivity : Activity() {
                 8 -> about()
                 9 -> checkUpdate(true)
                 10 -> markAllRead()
-                11 -> {
-                    val n = Repo.forceTranslate()
-                    Toast.makeText(this, if (n == 0) "Todas las noticias ya están traducidas" else "Traduciendo $n noticias…", Toast.LENGTH_SHORT).show()
-                    rebuild(true)
-                }
+                11 -> translateNow()
             }
             true
         }

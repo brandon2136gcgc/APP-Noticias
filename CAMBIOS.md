@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v1.23 — 2026-12-27
+- **Android: el botón de recargar de la barra superior pasa a ser "Traducir".** Para recargar basta deslizar hacia abajo; el botón nuevo fuerza la traducción de lo que siga en inglés.
+- Windows: sin cambios de funcionamiento; solo sube de versión para coincidir.
+
 ## v1.22 — 2026-12-27
 - **Se quitan 15 fuentes** (Windows y Android) tras revisar las 142: no entregaban nada o fallaban (FayerWayer, MuySeguridad, GSMArena, Hacker News), repetían a otra fuente (The Verge AI, TechCrunch AI, Ars Technica espacio), publicaban 1 o 2 noticias en 5 días (La Vanguardia Tecnología, ZDNet, Steam noticias, OMG! Ubuntu) o eran generalistas en inglés (Forbes Innovation, CNBC Technology, Mashable Tech, The New York Times Technology).
 - Se conserva SpaceX y Starlink (Teslarati) a pedido, aunque publique poco.
