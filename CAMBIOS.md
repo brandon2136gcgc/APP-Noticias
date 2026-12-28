@@ -1,5 +1,9 @@
 # Historial de versiones
 
+## v1.24 — 2026-12-27
+- Android: se quita "Traducir ahora" del menú; lo hace el botón "Traducir" de la barra superior.
+- Windows: sin cambios de funcionamiento; solo sube de versión para coincidir.
+
 ## v1.23 — 2026-12-27
 - **Android: el botón de recargar de la barra superior pasa a ser "Traducir".** Para recargar basta deslizar hacia abajo; el botón nuevo fuerza la traducción de lo que siga en inglés.
 - Windows: sin cambios de funcionamiento; solo sube de versión para coincidir.

@@ -295,7 +295,6 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------ menu de opciones
     private fun showMenu(anchor: View) {
         val m = PopupMenu(this, anchor)
-        m.menu.add(0, 11, 0, "Traducir ahora")
         m.menu.add(0, 2, 0, "Traducir al español").setCheckable(true).setChecked(Repo.translate)
         m.menu.add(0, 3, 0, "Avisar de juegos gratis").setCheckable(true).setChecked(Repo.notifyFree)
         m.menu.add(0, 4, 0, "Avisar de noticias nuevas").setCheckable(true).setChecked(Repo.notifyNews)
@@ -335,7 +334,6 @@ class MainActivity : Activity() {
                 8 -> about()
                 9 -> checkUpdate(true)
                 10 -> markAllRead()
-                11 -> translateNow()
             }
             true
         }
